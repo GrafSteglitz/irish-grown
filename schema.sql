@@ -19,32 +19,38 @@ CREATE EXTENSION IF NOT EXISTS "citext";     -- case-insensitive text (emails)
 -- ---------------------------------------------------------------------------
 -- Enum types
 -- ---------------------------------------------------------------------------
-CREATE TYPE delivery_method_t AS ENUM (
-    'collect_in_person',
-    'market_pickup',
-    'dropoff_box',
-    'producer_delivery'
-);
+DO $$ BEGIN
+    CREATE TYPE delivery_method_t AS ENUM (
+        'collect_in_person',
+        'market_pickup',
+        'dropoff_box',
+        'producer_delivery'
+    );
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
-CREATE TYPE order_status_t AS ENUM (
-    'pending',
-    'confirmed',
-    'shipped',
-    'delivered',
-    'cancelled',
-    'refunded'
-);
+DO $$ BEGIN
+    CREATE TYPE order_status_t AS ENUM (
+        'pending',
+        'confirmed',
+        'shipped',
+        'delivered',
+        'cancelled',
+        'refunded'
+    );
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
-CREATE TYPE payment_method_t AS ENUM (
-    'card',
-    'cash_collection',
-    'cash_delivery'
-);
+DO $$ BEGIN
+    CREATE TYPE payment_method_t AS ENUM (
+        'card',
+        'cash_collection',
+        'cash_delivery'
+    );
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- =============================================================================
 -- CUSTOMERS
 -- =============================================================================
-CREATE TABLE customers (
+CREATE TABLE IF NOT EXISTS customers (
     id             UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     username       TEXT        NOT NULL,
     display_name   TEXT        NOT NULL,
@@ -65,7 +71,7 @@ COMMENT ON COLUMN customers.email         IS 'CITEXT so lookups are case-insensi
 -- =============================================================================
 -- PRODUCERS
 -- =============================================================================
-CREATE TABLE producers (
+CREATE TABLE IF NOT EXISTS producers (
     id             UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     username       TEXT        NOT NULL,
     business_name  TEXT        NOT NULL,
@@ -84,14 +90,14 @@ CREATE TABLE producers (
 COMMENT ON TABLE producers IS 'Registered producer (seller) accounts.';
 
 -- Producer categories (e.g. "Dairy & Eggs", "Baked Goods") — one row per tag
-CREATE TABLE producer_categories (
+CREATE TABLE IF NOT EXISTS producer_categories (
     producer_id  UUID  NOT NULL REFERENCES producers(id) ON DELETE CASCADE,
     category     TEXT  NOT NULL,
     PRIMARY KEY (producer_id, category)
 );
 
 -- Per-producer settings (payment/delivery preferences, etc.)
-CREATE TABLE producer_settings (
+CREATE TABLE IF NOT EXISTS producer_settings (
     producer_id      UUID           PRIMARY KEY REFERENCES producers(id) ON DELETE CASCADE,
     payment_methods  payment_method_t[]   NOT NULL DEFAULT '{}',
     delivery_methods delivery_method_t[]  NOT NULL DEFAULT '{}',
@@ -99,7 +105,7 @@ CREATE TABLE producer_settings (
 );
 
 -- Physical pickup / collection locations declared by a producer
-CREATE TABLE pickup_locations (
+CREATE TABLE IF NOT EXISTS pickup_locations (
     id           UUID  PRIMARY KEY DEFAULT gen_random_uuid(),
     producer_id  UUID  NOT NULL REFERENCES producers(id) ON DELETE CASCADE,
     name         TEXT  NOT NULL,
@@ -116,7 +122,7 @@ CREATE TABLE pickup_locations (
 -- =============================================================================
 -- MARKETS
 -- =============================================================================
-CREATE TABLE markets (
+CREATE TABLE IF NOT EXISTS markets (
     id          TEXT        PRIMARY KEY,   -- stable slug, e.g. 'temple_bar'
     name        TEXT        NOT NULL,
     county      TEXT        NOT NULL,
@@ -134,7 +140,7 @@ CREATE TABLE markets (
 );
 
 -- Which producers attend which markets
-CREATE TABLE producer_markets (
+CREATE TABLE IF NOT EXISTS producer_markets (
     producer_id  UUID  NOT NULL REFERENCES producers(id) ON DELETE CASCADE,
     market_id    TEXT  NOT NULL REFERENCES markets(id)   ON DELETE CASCADE,
     PRIMARY KEY (producer_id, market_id)
@@ -143,7 +149,7 @@ CREATE TABLE producer_markets (
 -- =============================================================================
 -- PRODUCTS
 -- =============================================================================
-CREATE TABLE products (
+CREATE TABLE IF NOT EXISTS products (
     id               UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     producer_id      UUID        NOT NULL REFERENCES producers(id) ON DELETE RESTRICT,
     name             TEXT        NOT NULL,
@@ -162,7 +168,7 @@ CREATE TABLE products (
 COMMENT ON COLUMN products.image_path IS 'Path relative to /static/, e.g. img/eggs.png. Null = no image.';
 
 -- Per-product delivery method overrides (falls back to producer_settings if absent)
-CREATE TABLE product_delivery_methods (
+CREATE TABLE IF NOT EXISTS product_delivery_methods (
     product_id       UUID               NOT NULL REFERENCES products(id) ON DELETE CASCADE,
     delivery_method  delivery_method_t  NOT NULL,
     PRIMARY KEY (product_id, delivery_method)
@@ -184,7 +190,7 @@ CREATE TRIGGER products_updated_at
 -- =============================================================================
 -- COUPONS
 -- =============================================================================
-CREATE TABLE coupons (
+CREATE TABLE IF NOT EXISTS coupons (
     id             UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     producer_id    UUID        NOT NULL REFERENCES producers(id) ON DELETE CASCADE,
     code           TEXT        NOT NULL,
@@ -206,7 +212,7 @@ CREATE TABLE coupons (
 -- =============================================================================
 -- ORDERS
 -- =============================================================================
-CREATE TABLE orders (
+CREATE TABLE IF NOT EXISTS orders (
     id               UUID             PRIMARY KEY DEFAULT gen_random_uuid(),
     customer_id      UUID             REFERENCES customers(id) ON DELETE SET NULL,
     -- Snapshot of contact details at time of order (customer may later change profile)
@@ -241,7 +247,7 @@ CREATE TRIGGER orders_updated_at
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- Line items: one row per product per order
-CREATE TABLE order_items (
+CREATE TABLE IF NOT EXISTS order_items (
     id            UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
     order_id      UUID         NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     product_id    UUID         REFERENCES products(id) ON DELETE SET NULL,
