@@ -184,7 +184,7 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER products_updated_at
+CREATE OR REPLACE TRIGGER products_updated_at
     BEFORE UPDATE ON products
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
@@ -243,7 +243,7 @@ CREATE TABLE IF NOT EXISTS orders (
 COMMENT ON COLUMN orders.customer_id IS 'NULL for guest checkouts; SET NULL if account is later deleted.';
 COMMENT ON COLUMN orders.delivery_email IS 'Snapshot — independent of customers.email.';
 
-CREATE TRIGGER orders_updated_at
+CREATE OR REPLACE TRIGGER orders_updated_at
     BEFORE UPDATE ON orders
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
@@ -270,29 +270,29 @@ COMMENT ON COLUMN order_items.product_id IS 'Nullable — product may be deleted
 -- =============================================================================
 
 -- Customers
-CREATE INDEX idx_customers_email    ON customers(email);
-CREATE INDEX idx_customers_username ON customers(username);
+CREATE INDEX IF NOT EXISTS idx_customers_email    ON customers(email);
+CREATE INDEX IF NOT EXISTS idx_customers_username ON customers(username);
 
 -- Producers
-CREATE INDEX idx_producers_username ON producers(username);
-CREATE INDEX idx_producers_county   ON producers(county);
+CREATE INDEX IF NOT EXISTS idx_producers_username ON producers(username);
+CREATE INDEX IF NOT EXISTS idx_producers_county   ON producers(county);
 
 -- Products
-CREATE INDEX idx_products_producer  ON products(producer_id);
-CREATE INDEX idx_products_category  ON products(category);
-CREATE INDEX idx_products_stock     ON products(stock) WHERE stock > 0;
+CREATE INDEX IF NOT EXISTS idx_products_producer  ON products(producer_id);
+CREATE INDEX IF NOT EXISTS idx_products_category  ON products(category);
+CREATE INDEX IF NOT EXISTS idx_products_stock     ON products(stock) WHERE stock > 0;
 
 -- Orders
-CREATE INDEX idx_orders_customer    ON orders(customer_id);
-CREATE INDEX idx_orders_placed_at   ON orders(placed_at DESC);
-CREATE INDEX idx_orders_status      ON orders(status);
+CREATE INDEX IF NOT EXISTS idx_orders_customer    ON orders(customer_id);
+CREATE INDEX IF NOT EXISTS idx_orders_placed_at   ON orders(placed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_status      ON orders(status);
 
 -- Order items
-CREATE INDEX idx_order_items_order   ON order_items(order_id);
-CREATE INDEX idx_order_items_product ON order_items(product_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_order   ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_product ON order_items(product_id);
 
 -- Markets
-CREATE INDEX idx_markets_county ON markets(county);
+CREATE INDEX IF NOT EXISTS idx_markets_county ON markets(county);
 
 -- =============================================================================
 -- APPLICATION USER (least-privilege)
