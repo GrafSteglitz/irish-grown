@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS producers (
     county         TEXT,
     telephone      TEXT,
     description    TEXT,
+    password_hash  TEXT        NOT NULL DEFAULT '',
     joined_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT producers_username_unique  UNIQUE (username),
@@ -347,5 +348,8 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO irishgrown_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT USAGE ON SEQUENCES TO irishgrown_app;
+
+-- Add password_hash to existing producers table if it was created without it
+ALTER TABLE producers ADD COLUMN IF NOT EXISTS password_hash TEXT NOT NULL DEFAULT '';
 
 COMMIT;

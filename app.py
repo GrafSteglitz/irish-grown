@@ -3,8 +3,9 @@ from flask import Flask, render_template, request, redirect, url_for, session, j
 from dotenv import load_dotenv
 
 from extensions import limiter, csrf
-from storage import _load_json, UPLOAD_FOLDER
 from api import api as api_blueprint
+
+UPLOAD_FOLDER = "static"
 
 load_dotenv()
 

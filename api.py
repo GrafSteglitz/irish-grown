@@ -1,5 +1,5 @@
 """
-api.py – REST API blueprint for Irish Grown.
+api.py – REST API blueprint for Irish Grown (PostgreSQL backend).
 
 All routes are mounted under /api (registered in app.py).
 
@@ -12,7 +12,7 @@ Auth
   POST  /api/auth/producer/onboarding/account
   POST  /api/auth/producer/onboarding/complete
   POST  /api/auth/logout
-  GET   /api/auth/me                (current session info)
+  GET   /api/auth/me
 
 Cart
   GET   /api/cart/contents
@@ -33,6 +33,12 @@ Products
   POST  /api/products/add
   POST  /api/products/update-stock
   GET   /api/search
+  GET   /api/products
+
+Markets / Producers (public)
+  GET   /api/markets
+  GET   /api/producers
+  GET   /api/producers/<username>
 
 Producer settings
   GET   /api/producer/settings
@@ -40,29 +46,25 @@ Producer settings
   GET   /api/producer/pickup-locations
   POST  /api/producer/product-delivery
 
-Design notes
-------------
-- Session-based auth (cookie) is used for web clients – the same Flask session
-  cookie issued by the main app is accepted here.
-- This blueprint is CSRF-exempt (see app.py: csrf.exempt(api)).  Web clients
-  already include the X-CSRFToken header on every fetch() call; future mobile
-  clients will authenticate with Bearer tokens instead (not yet implemented).
-- All responses are JSON.  Login/register routes return a `redirect` field that
-  the calling JavaScript should honour with window.location.href.
+Customer account
+  GET   /api/account/me
+
+Admin
+  GET   /api/admin/analytics
 """
 
 import os
-import json
 import re
 from datetime import datetime, date
 from functools import wraps
 
+import psycopg2.extras
 from flask import Blueprint, request, jsonify, session
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 
 from extensions import limiter
-from storage import _load_json, _save_json, UPLOAD_FOLDER
+from db import get_db, db_fetchone, db_fetchall, db_execute
 from validators import validate_password, validate_username, check_password
 
 # ── Blueprint ─────────────────────────────────────────────────────────────────
@@ -74,6 +76,7 @@ api = Blueprint("api", __name__, url_prefix="/api")
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
 ALLOWED_MIMES      = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 MAX_UPLOAD_BYTES   = 5 * 1024 * 1024
+UPLOAD_FOLDER      = "static"
 
 DELIVERY_FEES = {
     "collect_in_person": 0.0,
@@ -85,7 +88,6 @@ DELIVERY_FEES = {
 # ── Auth decorators ───────────────────────────────────────────────────────────
 
 def _require_login(f):
-    """Any authenticated session (customer or producer)."""
     @wraps(f)
     def _wrap(*args, **kwargs):
         if not session.get("logged_in"):
@@ -95,7 +97,6 @@ def _require_login(f):
 
 
 def _require_producer(f):
-    """Authenticated producer session only."""
     @wraps(f)
     def _wrap(*args, **kwargs):
         if not (session.get("logged_in") and session.get("user_type") == "producer"):
@@ -105,7 +106,6 @@ def _require_producer(f):
 
 
 def _require_customer(f):
-    """Authenticated customer session only."""
     @wraps(f)
     def _wrap(*args, **kwargs):
         if not (session.get("logged_in") and session.get("user_type") == "customer"):
@@ -115,7 +115,6 @@ def _require_customer(f):
 
 
 def _require_admin(f):
-    """Authenticated admin session only (username must be 'admin')."""
     @wraps(f)
     def _wrap(*args, **kwargs):
         if not (session.get("logged_in") and session.get("username") == "admin"):
@@ -140,18 +139,11 @@ def customer_login():
     if not username or not password:
         return jsonify({"status": "error", "message": "Please enter your credentials"}), 400
 
-    customers_file = os.path.join(UPLOAD_FOLDER, "customers.json")
-    if not os.path.exists(customers_file):
-        return jsonify({"status": "error", "message": "Incorrect credentials"}), 401
-
-    with open(customers_file, "r") as f:
-        try:
-            customers = json.load(f)
-        except json.JSONDecodeError:
-            customers = []
-
-    customer = next((c for c in customers if c.get("username") == username), None)
-    if not customer or not check_password_hash(customer.get("password_hash", ""), password):
+    row = db_fetchone(
+        "SELECT username, password_hash FROM customers WHERE username = %s",
+        (username,)
+    )
+    if not row or not check_password_hash(row["password_hash"], password):
         return jsonify({"status": "error", "message": "Incorrect credentials"}), 401
 
     session["user_type"] = "customer"
@@ -164,7 +156,7 @@ def customer_login():
 @limiter.limit("5 per minute")
 def customer_register():
     try:
-        data     = request.get_json(force=True, silent=True)
+        data = request.get_json(force=True, silent=True)
         if not data:
             return jsonify({"status": "error", "message": "No data received"}), 400
 
@@ -190,30 +182,20 @@ def customer_register():
         if not password_ok[0]:
             return jsonify({"status": "error", "message": password_ok[1]})
 
-        customers_file = os.path.join(UPLOAD_FOLDER, "customers.json")
-        customers = []
-        if os.path.exists(customers_file):
-            with open(customers_file, "r") as f:
-                try:
-                    customers = json.load(f)
-                except json.JSONDecodeError:
-                    customers = []
-
-        if any(c.get("username") == username for c in customers):
-            return jsonify({"status": "error", "message": "Username already taken"})
-        if any(c.get("email") == email for c in customers):
+        # Check uniqueness
+        conflict = db_fetchone(
+            "SELECT username FROM customers WHERE username = %s OR email = %s",
+            (username, email)
+        )
+        if conflict:
+            if conflict["username"] == username:
+                return jsonify({"status": "error", "message": "Username already taken"})
             return jsonify({"status": "error", "message": "Email address already registered"})
 
-        customers.append({
-            "username":      username,
-            "name":          name,
-            "email":         email,
-            "password_hash": generate_password_hash(password),
-            "joined":        datetime.now().strftime("%Y-%m-%d"),
-            "orders":        [],
-        })
-        with open(customers_file, "w") as f:
-            json.dump(customers, f, indent=2)
+        db_execute(
+            "INSERT INTO customers (username, display_name, email, password_hash) VALUES (%s, %s, %s, %s)",
+            (username, name, email, generate_password_hash(password))
+        )
 
         session["user_type"] = "customer"
         session["username"]  = username
@@ -247,7 +229,7 @@ def producer_login():
 @api.route("/auth/producer/onboarding/account", methods=["POST"])
 @limiter.limit("10 per minute")
 def producer_onboarding_account():
-    data     = request.get_json(force=True, silent=True)
+    data = request.get_json(force=True, silent=True)
     if not data:
         return jsonify({"status": "error", "message": "No data received"}), 400
 
@@ -262,15 +244,9 @@ def producer_onboarding_account():
     if not password_ok[0]:
         return jsonify({"status": "error", "message": password_ok[1]})
 
-    producers_file = os.path.join(UPLOAD_FOLDER, "producers.json")
-    if os.path.exists(producers_file):
-        with open(producers_file, "r") as f:
-            try:
-                producers = json.load(f)
-            except json.JSONDecodeError:
-                producers = []
-        if any(p.get("username") == username for p in producers):
-            return jsonify({"status": "error", "message": "Username already taken"})
+    existing = db_fetchone("SELECT 1 FROM producers WHERE username = %s", (username,))
+    if existing:
+        return jsonify({"status": "error", "message": "Username already taken"})
 
     return jsonify({"status": "success"})
 
@@ -297,7 +273,6 @@ def producer_onboarding_complete():
             return jsonify({"status": "error", "message": "Missing required fields"})
         if not categories:
             return jsonify({"status": "error", "message": "Please select at least one category"})
-
         if len(biz_name) > 120:
             return jsonify({"status": "error", "message": "Business name too long (max 120 characters)"})
         if len(address) > 200:
@@ -309,36 +284,32 @@ def producer_onboarding_complete():
         if not re.match(r"^[\d\s\+\-\(\)]{7,20}$", phone):
             return jsonify({"status": "error", "message": "Invalid telephone number"})
 
-        producers_file = os.path.join(UPLOAD_FOLDER, "producers.json")
-        producers = []
-        if os.path.exists(producers_file):
-            with open(producers_file, "r") as f:
-                try:
-                    producers = json.load(f)
-                except json.JSONDecodeError:
-                    producers = []
+        with get_db() as conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute("SELECT 1 FROM producers WHERE username = %s", (username,))
+                if cur.fetchone():
+                    return jsonify({"status": "error", "message": "Username already taken"})
 
-        if any(p.get("username") == username for p in producers):
-            return jsonify({"status": "error", "message": "Username already taken"})
+                cur.execute(
+                    """INSERT INTO producers
+                       (username, business_name, address, eircode, county, telephone, description, password_hash)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                       RETURNING id""",
+                    (username, biz_name, address, eircode, county, phone, description,
+                     generate_password_hash(password))
+                )
+                producer_id = cur.fetchone()["id"]
 
-        producers.append({
-            "username":      username,
-            "business_name": biz_name,
-            "address":       address,
-            "eircode":       eircode,
-            "county":        county,
-            "telephone":     phone,
-            "categories":    categories,
-            "description":   description,
-            "joined":        datetime.now().strftime("%Y-%m-%d"),
-        })
-        with open(producers_file, "w") as f:
-            json.dump(producers, f, indent=2)
+                if categories:
+                    cur.executemany(
+                        "INSERT INTO producer_categories (producer_id, category) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                        [(producer_id, c) for c in categories]
+                    )
 
-        hashed      = generate_password_hash(password)
-        logins_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".test_logins")
-        with open(logins_path, "a") as f:
-            f.write(f"\n{username}={hashed}")
+                cur.execute(
+                    "INSERT INTO producer_settings (producer_id) VALUES (%s) ON CONFLICT DO NOTHING",
+                    (producer_id,)
+                )
 
         session["user_type"] = "producer"
         session["username"]  = username
@@ -362,7 +333,6 @@ def logout():
 @api.route("/auth/me", methods=["GET"])
 @_require_login
 def auth_me():
-    """Return safe session info — useful for mobile clients to check auth state."""
     return jsonify({
         "logged_in": True,
         "username":  session.get("username"),
@@ -388,40 +358,75 @@ def cart_add():
     product_id = data.get("product_id")
     qty        = max(1, int(data.get("qty", 1)))
 
-    all_products = _load_json("products.json", [])
-    product      = next((p for p in all_products if p.get("id") == product_id), None)
-    if not product:
+    # Load product + producer info in one query
+    row = db_fetchone(
+        """SELECT p.id::TEXT AS id, p.name, p.price, p.stock, p.image_path,
+                  pr.username AS producer_username, pr.business_name AS producer_name,
+                  ps.delivery_methods,
+                  ARRAY(SELECT delivery_method::TEXT FROM product_delivery_methods WHERE product_id = p.id) AS product_delivery_methods,
+                  COALESCE(
+                      (SELECT json_agg(json_build_object(
+                          'id', pl.id::TEXT, 'name', pl.name, 'address', pl.address,
+                          'lat', pl.latitude, 'lng', pl.longitude, 'w3w', pl.what3words, 'type', pl.location_type
+                      ))
+                       FROM pickup_locations pl WHERE pl.producer_id = pr.id),
+                      '[]'::json
+                  ) AS pickup_locations
+           FROM products p
+           JOIN producers pr ON pr.id = p.producer_id
+           LEFT JOIN producer_settings ps ON ps.producer_id = pr.id
+           WHERE p.id = %s::UUID""",
+        (product_id,)
+    )
+    if not row:
         return jsonify({"status": "error", "message": "Product not found"}), 404
 
-    producer_username = product.get("producer", "")
-    producer_name     = producer_username
-    all_producers     = _load_json("producers.json", [])
-    p_rec = next((p for p in all_producers if p.get("username") == producer_username), None)
-    if p_rec:
-        producer_name = p_rec.get("business_name", producer_username)
+    if row["stock"] <= 0:
+        return jsonify({"status": "error", "message": "This product is out of stock"}), 409
 
-    cart       = session.get("cart", [])
-    p_settings = _load_json("producer_settings.json", {})
-    p_cfg      = p_settings.get(producer_username, {})
-    existing   = next((i for i in cart if i["product_id"] == product_id), None)
+    producer_username = row["producer_username"]
+    cart = session.get("cart", [])
 
-    # ── Multi-producer market constraint ──────────────────────────────────────
-    # Allow products from multiple producers only when all producers share
-    # at least one common farmer's market (enabling market_pickup collection).
+    # Delivery methods: product-level overrides first, then producer settings, then all
+    product_dm = row.get("product_delivery_methods") or []
+    producer_dm = list(row.get("delivery_methods") or [])
+    effective_dm = (
+        product_dm if product_dm
+        else producer_dm if producer_dm
+        else ["collect_in_person", "market_pickup", "dropoff_box", "producer_delivery"]
+    )
+
+    existing = next((i for i in cart if i["product_id"] == product_id), None)
+
+    # ── Multi-producer market constraint ─────────────────────────────────────
     if not existing and cart:
         existing_usernames = {i["producer_username"] for i in cart}
         if producer_username not in existing_usernames:
-            new_markets = set(p_cfg.get("market_ids", []))
-            all_producer_market_sets = [
-                set(p_settings.get(u, {}).get("market_ids", []))
-                for u in existing_usernames
-            ] + [new_markets]
-            shared = all_producer_market_sets[0].intersection(*all_producer_market_sets[1:])
+            # Find markets shared by the new producer
+            new_markets = set(
+                r["market_id"] for r in db_fetchall(
+                    "SELECT market_id FROM producer_markets pm JOIN producers pr ON pr.id = pm.producer_id WHERE pr.username = %s",
+                    (producer_username,)
+                )
+            )
+            # Find markets for all existing-cart producers
+            all_market_sets = [new_markets]
+            for u in existing_usernames:
+                u_markets = set(
+                    r["market_id"] for r in db_fetchall(
+                        "SELECT market_id FROM producer_markets pm JOIN producers pr ON pr.id = pm.producer_id WHERE pr.username = %s",
+                        (u,)
+                    )
+                )
+                all_market_sets.append(u_markets)
+
+            shared = all_market_sets[0].intersection(*all_market_sets[1:])
             if not shared:
-                cart_producers = [
-                    next((p.get("business_name", u) for p in all_producers if p.get("username") == u), u)
-                    for u in existing_usernames
-                ]
+                # Get display names for error message
+                cart_producers = []
+                for u in existing_usernames:
+                    pr = db_fetchone("SELECT business_name FROM producers WHERE username = %s", (u,))
+                    cart_producers.append(pr["business_name"] if pr else u)
                 return jsonify({
                     "status":  "error",
                     "message": (
@@ -437,18 +442,14 @@ def cart_add():
     else:
         cart.append({
             "product_id":        product_id,
-            "name":              product.get("name", ""),
-            "price":             float(product.get("price", 0)),
+            "name":              row["name"],
+            "price":             float(row["price"]),
             "qty":               qty,
-            "image":             product.get("image", ""),
+            "image":             row["image_path"] or "",
             "producer_username": producer_username,
-            "producer_name":     producer_name,
-            "delivery_methods":  (
-                product.get("delivery_methods")
-                or p_cfg.get("delivery_methods")
-                or ["collect_in_person", "market_pickup", "dropoff_box", "producer_delivery"]
-            ),
-            "pickup_locations":  p_cfg.get("pickup_locations", []),
+            "producer_name":     row["producer_name"],
+            "delivery_methods":  effective_dm,
+            "pickup_locations":  row["pickup_locations"] or [],
         })
 
     session["cart"]    = cart
@@ -505,70 +506,118 @@ def checkout_submit():
         address_required = ["address", "town", "eircode"] if needs_address else []
         for field in contact_required + address_required:
             if not data.get(field, "").strip():
-                return jsonify({
-                    "status":  "error",
-                    "message": f"Missing field: {field.replace('_', ' ')}",
-                }), 400
+                return jsonify({"status": "error", "message": f"Missing field: {field.replace('_', ' ')}"}), 400
 
         if not re.match(r"^[\w.+-]+@[\w-]+\.[a-zA-Z]{2,}$", data["email"].strip().lower()):
             return jsonify({"status": "error", "message": "Invalid email address"}), 400
 
         subtotal = sum(item.get("price", 0) * item.get("qty", 1) for item in cart)
         discount = 0.0
-
         coupon_code = data.get("coupon_code", "").strip().upper()
-        if coupon_code:
-            all_coupons = _load_json("coupons.json", [])
-            coupon = next(
-                (c for c in all_coupons if c.get("code") == coupon_code and c.get("active")),
-                None,
-            )
-            if coupon:
-                if coupon.get("type") == "percent":
-                    discount = round(subtotal * coupon["amount"] / 100, 2)
-                else:
-                    discount = min(float(coupon.get("amount", 0)), subtotal)
-                coupon["uses"] = coupon.get("uses", 0) + 1
-                if coupon.get("max_uses") and coupon["uses"] >= coupon["max_uses"]:
-                    coupon["active"] = False
-                _save_json("coupons.json", all_coupons)
 
-        total = round(max(0, subtotal + delivery_fee - discount), 2)
+        with get_db() as conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
 
-        orders   = _load_json("orders.json", [])
-        numeric_ids = [o["id"] for o in orders if isinstance(o.get("id"), int)]
-        order_id = max(numeric_ids, default=0) + 1
-        all_contact_fields = ["first_name", "last_name", "email", "phone", "address", "town", "eircode"]
-        order = {
-            "id":              order_id,
-            "customer":        session.get("username"),
-            "delivery":        {k: data.get(k, "") for k in all_contact_fields},
-            "delivery_method": delivery_method,
-            "items":           cart,
-            "subtotal":        round(subtotal, 2),
-            "discount":        discount,
-            "delivery_fee":    delivery_fee,
-            "total":           total,
-            "coupon":          coupon_code or None,
-            "status":          "pending",
-            "date":            datetime.now().strftime("%Y-%m-%d %H:%M"),
-        }
-        orders.append(order)
-        _save_json("orders.json", orders)
+                # Validate & apply coupon
+                coupon_id = None
+                if coupon_code:
+                    cur.execute(
+                        """SELECT id, discount_type, discount_value, min_order, max_uses, uses_so_far, expires_at
+                           FROM coupons
+                           WHERE code = %s AND active = TRUE""",
+                        (coupon_code,)
+                    )
+                    coupon = cur.fetchone()
+                    if coupon:
+                        if coupon["expires_at"] and coupon["expires_at"].date() < date.today():
+                            pass  # expired — no discount
+                        elif coupon["max_uses"] and coupon["uses_so_far"] >= coupon["max_uses"]:
+                            pass  # used up
+                        elif float(subtotal) < float(coupon["min_order"]):
+                            pass  # min order not met
+                        else:
+                            if coupon["discount_type"] == "percent":
+                                discount = round(subtotal * float(coupon["discount_value"]) / 100, 2)
+                            else:
+                                discount = min(float(coupon["discount_value"]), subtotal)
+                            coupon_id = coupon["id"]
 
-        if session.get("user_type") == "customer" and session.get("username"):
-            customers = _load_json("customers.json", [])
-            for c in customers:
-                if c.get("username") == session["username"]:
-                    c.setdefault("orders", []).append({
-                        "id":     order_id,
-                        "date":   order["date"],
-                        "total":  total,
-                        "status": "pending",
-                        "items":  len(cart),
-                    })
-                    break
-            _save_json("customers.json", customers)
+                total = round(max(0, subtotal + delivery_fee - discount), 2)
+
+                # Resolve customer_id (NULL for guest)
+                customer_username = session.get("username") if session.get("user_type") == "customer" else None
+                customer_id = None
+                if customer_username:
+                    cur.execute("SELECT id FROM customers WHERE username = %s", (customer_username,))
+                    cr = cur.fetchone()
+                    if cr:
+                        customer_id = cr["id"]
+
+                # Insert order
+                cur.execute(
+                    """INSERT INTO orders
+                       (customer_id, delivery_first_name, delivery_last_name, delivery_email,
+                        delivery_phone, delivery_address, delivery_town, delivery_eircode,
+                        delivery_method, subtotal, delivery_fee, discount, total, coupon_code, status)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::delivery_method_t,
+                               %s, %s, %s, %s, %s, 'pending'::order_status_t)
+                       RETURNING id""",
+                    (
+                        customer_id,
+                        data.get("first_name", "").strip(),
+                        data.get("last_name",  "").strip(),
+                        data.get("email",      "").strip().lower(),
+                        data.get("phone",      "").strip(),
+                        data.get("address",    "").strip() or None,
+                        data.get("town",       "").strip() or None,
+                        data.get("eircode",    "").strip() or None,
+                        delivery_method,
+                        round(subtotal, 2), round(delivery_fee, 2),
+                        round(discount, 2), round(total, 2),
+                        coupon_code or None,
+                    )
+                )
+                order_id = str(cur.fetchone()["id"])
+
+                # Insert order items
+                for item in cart:
+                    # Resolve product_id and producer_id (may be None if item is stale)
+                    try:
+                        pid_raw = item.get("product_id")
+                        p_row = None
+                        pr_row = None
+                        if pid_raw:
+                            cur.execute("SELECT id, producer_id FROM products WHERE id = %s::UUID", (pid_raw,))
+                            p_row = cur.fetchone()
+                        if p_row:
+                            pr_row = p_row["producer_id"]
+                    except Exception:
+                        p_row = None
+                        pr_row = None
+
+                    cur.execute(
+                        """INSERT INTO order_items
+                           (order_id, product_id, producer_id, product_name, unit_price, quantity, image_path)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                        (
+                            order_id,
+                            p_row["id"] if p_row else None,
+                            pr_row if pr_row else None,
+                            item.get("name", ""),
+                            float(item.get("price", 0)),
+                            int(item.get("qty", 1)),
+                            item.get("image") or None,
+                        )
+                    )
+
+                # Increment coupon usage
+                if coupon_id:
+                    cur.execute(
+                        """UPDATE coupons SET uses_so_far = uses_so_far + 1,
+                           active = CASE WHEN max_uses IS NOT NULL AND uses_so_far + 1 >= max_uses THEN FALSE ELSE active END
+                           WHERE id = %s""",
+                        (coupon_id,)
+                    )
 
         session["cart"]  = []
         session.modified = True
@@ -584,7 +633,16 @@ def checkout_submit():
 @_require_producer
 def get_coupons():
     username = session["username"]
-    coupons  = [c for c in _load_json("coupons.json", []) if c.get("producer_username") == username]
+    coupons  = db_fetchall(
+        """SELECT c.id::TEXT, c.code, c.discount_type AS type, c.discount_value AS amount,
+                  c.min_order, c.max_uses, c.uses_so_far AS uses,
+                  c.expires_at::TEXT AS expiry, c.active, c.created_at::TEXT AS created
+           FROM coupons c
+           JOIN producers p ON p.id = c.producer_id
+           WHERE p.username = %s
+           ORDER BY c.created_at DESC""",
+        (username,)
+    )
     return jsonify({"status": "success", "coupons": coupons})
 
 
@@ -610,24 +668,21 @@ def create_coupon():
     if dtype == "percent" and amount > 100:
         return jsonify({"status": "error", "message": "Percentage cannot exceed 100"})
 
-    coupons = _load_json("coupons.json", [])
-    if any(c.get("code") == code for c in coupons):
+    username = session["username"]
+    conflict = db_fetchone(
+        """SELECT 1 FROM coupons c JOIN producers p ON p.id = c.producer_id
+           WHERE p.username = %s AND c.code = %s""",
+        (username, code)
+    )
+    if conflict:
         return jsonify({"status": "error", "message": "Coupon code already exists"})
 
-    coupons.append({
-        "id":                len(coupons) + 1,
-        "code":              code,
-        "type":              dtype,
-        "amount":            amount,
-        "min_order":         min_order,
-        "max_uses":          max_uses,
-        "uses":              0,
-        "expiry":            expires,
-        "producer_username": session["username"],
-        "active":            True,
-        "created":           datetime.now().strftime("%Y-%m-%d"),
-    })
-    _save_json("coupons.json", coupons)
+    db_execute(
+        """INSERT INTO coupons (producer_id, code, discount_type, discount_value, min_order, max_uses, expires_at)
+           SELECT p.id, %s, %s, %s, %s, %s, %s::TIMESTAMPTZ
+           FROM producers p WHERE p.username = %s""",
+        (code, dtype, amount, min_order, max_uses, expires, username)
+    )
     return jsonify({"status": "success"})
 
 
@@ -637,11 +692,11 @@ def delete_coupon():
     data     = request.get_json(force=True, silent=True)
     code     = data.get("code", "").strip().upper() if data else ""
     username = session["username"]
-    coupons  = _load_json("coupons.json", [])
-    updated  = [c for c in coupons if not (c.get("code") == code and c.get("producer_username") == username)]
-    if len(updated) == len(coupons):
-        return jsonify({"status": "error", "message": "Coupon not found"})
-    _save_json("coupons.json", updated)
+    db_execute(
+        """DELETE FROM coupons c USING producers p
+           WHERE c.producer_id = p.id AND p.username = %s AND c.code = %s""",
+        (username, code)
+    )
     return jsonify({"status": "success"})
 
 
@@ -653,30 +708,27 @@ def validate_coupon():
     if not code:
         return jsonify({"status": "error", "message": "No code provided"})
 
-    coupons = _load_json("coupons.json", [])
-    coupon  = next((c for c in coupons if c.get("code") == code and c.get("active")), None)
+    coupon = db_fetchone(
+        """SELECT discount_type AS type, discount_value AS amount, min_order, max_uses, uses_so_far AS uses, expires_at
+           FROM coupons WHERE code = %s AND active = TRUE""",
+        (code,)
+    )
     if not coupon:
         return jsonify({"status": "error", "message": "Invalid or expired coupon"})
 
-    if coupon.get("expiry"):
-        try:
-            if date.fromisoformat(coupon["expiry"]) < date.today():
-                return jsonify({"status": "error", "message": "This coupon has expired"})
-        except ValueError:
-            pass
-
-    if coupon.get("max_uses") and coupon.get("uses", 0) >= coupon["max_uses"]:
+    if coupon["expires_at"] and coupon["expires_at"].date() < date.today():
+        return jsonify({"status": "error", "message": "This coupon has expired"})
+    if coupon["max_uses"] and coupon["uses"] >= coupon["max_uses"]:
         return jsonify({"status": "error", "message": "Coupon has reached its usage limit"})
+    if total < float(coupon["min_order"]):
+        return jsonify({"status": "error", "message": f"Minimum order €{float(coupon['min_order']):.2f} required"})
 
-    if total < coupon.get("min_order", 0):
-        return jsonify({"status": "error", "message": f"Minimum order €{coupon['min_order']:.2f} required"})
-
+    amount = float(coupon["amount"])
     discount = (
-        round(total * coupon["amount"] / 100, 2)
-        if coupon["type"] == "percent"
-        else min(float(coupon["amount"]), total)
+        round(total * amount / 100, 2) if coupon["type"] == "percent"
+        else min(amount, total)
     )
-    label = f"{int(coupon['amount'])}%" if coupon["type"] == "percent" else f"€{coupon['amount']:.2f}"
+    label = f"{int(amount)}%" if coupon["type"] == "percent" else f"€{amount:.2f}"
     return jsonify({
         "status":   "success",
         "code":     code,
@@ -690,50 +742,40 @@ def validate_coupon():
 @_require_login
 def add_product():
     file      = request.files.get("image")
-    image_url = None
+    image_path = None
 
     if file and file.filename:
         if not _allowed_image(file.filename, file.content_type or ""):
             return jsonify({"status": "error", "message": "Invalid file type. Only PNG, JPG, GIF and WEBP images are allowed."}), 400
-        # Read ahead to check size before saving
         content = file.read(MAX_UPLOAD_BYTES + 1)
         if len(content) > MAX_UPLOAD_BYTES:
             return jsonify({"status": "error", "message": "File is too large (max 5MB)"}), 413
-
         filename = secure_filename(file.filename)
-        os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-        with open(os.path.join(UPLOAD_FOLDER, filename), "wb") as f:
+        os.makedirs(os.path.join(UPLOAD_FOLDER, "img"), exist_ok=True)
+        save_path = os.path.join(UPLOAD_FOLDER, "img", filename)
+        with open(save_path, "wb") as f:
             f.write(content)
-        image_url = f"/static/{filename}"
-    else:
-        image_url = "https://via.placeholder.com/150/cccccc/666666?text=No+Image"
+        image_path = f"img/{filename}"
 
     name        = request.form.get("name",        "")[:200]
     description = request.form.get("description", "")[:1000]
-    stock       = request.form.get("stock",       "0")
-    price       = request.form.get("price",       "0")
-    category    = request.form.get("category",    "")
-    producer    = session.get("username")
+    stock       = int(request.form.get("stock",   "0") or 0)
+    price       = float(request.form.get("price", "0") or 0)
+    category    = request.form.get("category", "") or None
+    username    = session.get("username")
 
-    all_products = _load_json("products.json", [])
-    new_id       = max((p.get("id", 0) for p in all_products), default=0) + 1
-    all_products.append({
-        "id":          new_id,
-        "name":        name,
-        "description": description,
-        "price":       float(price),
-        "stock":       int(stock),
-        "category":    category,
-        "image":       image_url,
-        "producer":    producer,
-    })
-    _save_json("products.json", all_products)
+    row = db_fetchone(
+        """INSERT INTO products (producer_id, name, description, price, stock, category, image_path)
+           SELECT p.id, %s, %s, %s, %s, %s, %s FROM producers p WHERE p.username = %s
+           RETURNING id""",
+        (name, description or None, price, stock, category, image_path, username)
+    )
 
     return jsonify({
         "status":    "success",
         "message":   "Product added successfully",
-        "image_url": image_url,
-        "product_id": new_id,
+        "image_url": f"/static/{image_path}" if image_path else None,
+        "product_id": str(row["id"]) if row else None,
     }), 200
 
 
@@ -747,28 +789,22 @@ def update_stock():
     if product_id is None or new_stock is None:
         return jsonify({"status": "error", "message": "Missing product ID or stock level"}), 400
 
-    products_file = os.path.join(UPLOAD_FOLDER, "products.json")
+    username = session.get("username")
     try:
-        with open(products_file, "r") as f:
-            products = json.load(f)
-
-        found = False
-        for p in products:
-            if p.get("id") == int(product_id):
-                p["stock"] = int(new_stock)
-                found = True
-                break
-
-        if not found:
-            return jsonify({"status": "error", "message": "Product not found"}), 404
-
-        with open(products_file, "w") as f:
-            json.dump(products, f, indent=2)
-
-        return jsonify({"status": "success", "message": "Stock updated successfully"}), 200
+        updated = db_fetchone(
+            """UPDATE products SET stock = %s
+               WHERE id = %s::UUID
+               AND producer_id = (SELECT id FROM producers WHERE username = %s)
+               RETURNING id""",
+            (int(new_stock), product_id, username)
+        )
     except Exception as e:
-        print(f"[update_stock] Error: {e}")
         return jsonify({"status": "error", "message": str(e)}), 500
+
+    if not updated:
+        return jsonify({"status": "error", "message": "Product not found"}), 404
+
+    return jsonify({"status": "success", "message": "Stock updated successfully"}), 200
 
 
 @api.route("/search", methods=["GET"])
@@ -778,88 +814,80 @@ def search():
     if not query or len(query) > 100:
         return jsonify([])
 
-    products_file = os.path.join(UPLOAD_FOLDER, "products.json")
-    try:
-        with open(products_file, "r") as f:
-            products = json.load(f)
-        results = [
-            p for p in products
-            if query in p.get("name", "").lower() or query in p.get("description", "").lower()
-        ]
-        return jsonify(results)
-    except Exception as e:
-        print(f"[search] Error: {e}")
-        return jsonify([])
+    results = db_fetchall(
+        """SELECT p.id::TEXT AS id, p.name, p.description, p.price, p.stock, p.image_path AS image,
+                  pr.username AS producer, pr.business_name AS producer_display, pr.county AS producer_county,
+                  p.category
+           FROM products p
+           JOIN producers pr ON pr.id = p.producer_id
+           WHERE LOWER(p.name) LIKE %s OR LOWER(COALESCE(p.description, '')) LIKE %s
+           LIMIT 50""",
+        (f"%{query}%", f"%{query}%")
+    )
+    return jsonify(results)
 
 # ── Public catalogue data ─────────────────────────────────────────────────────
 
 @api.route("/products", methods=["GET"])
 def get_products():
-    """All products, each enriched with the producer's display name."""
-    all_products  = _load_json("products.json", [])
-    all_producers = _load_json("producers.json", [])
-    producer_info = {
-        p.get("username"): {
-            "name": p.get("business_name", p.get("username", "")),
-            "county": p.get("county", "")
-        }
-        for p in all_producers
-    }
-    enriched = []
-    for p in all_products:
-        item = dict(p)
-        uname = p.get("producer", "")
-        info = producer_info.get(uname, {})
-        item["producer_display"] = info.get("name", uname)
-        item["producer_county"] = info.get("county", "")
-        enriched.append(item)
-    categories = sorted({p.get("category", "") for p in all_products if p.get("category")})
-    counties = sorted({item["producer_county"] for item in enriched if item["producer_county"]})
-    return jsonify({"products": enriched, "categories": categories, "counties": counties})
+    rows = db_fetchall(
+        """SELECT p.id::TEXT AS id, p.name, p.description, p.price, p.stock, p.image_path AS image,
+                  pr.username AS producer, pr.business_name AS producer_display, pr.county AS producer_county,
+                  p.category,
+                  ARRAY(SELECT delivery_method::TEXT FROM product_delivery_methods WHERE product_id = p.id) AS delivery_methods
+           FROM products p
+           JOIN producers pr ON pr.id = p.producer_id
+           ORDER BY pr.business_name, p.name"""
+    )
+    categories = sorted({r["category"] for r in rows if r.get("category")})
+    counties   = sorted({r["producer_county"] for r in rows if r.get("producer_county")})
+    return jsonify({"products": rows, "categories": categories, "counties": counties})
 
 
 @api.route("/markets", methods=["GET"])
 @limiter.limit("60 per minute")
 def get_markets():
-    """All markets enriched with the producers who attend them and their in-stock products."""
-    markets       = _load_json("markets.json", [])
-    all_settings  = _load_json("producer_settings.json", {})
-    all_producers = _load_json("producers.json", [])
-    all_products  = _load_json("products.json", [])
+    markets = db_fetchall(
+        """SELECT id, name, county, town, address,
+                  latitude AS lat, longitude AS lng,
+                  days, open_time AS time, frequency, description
+           FROM markets ORDER BY county, name"""
+    )
 
-    producer_lookup = {p["username"]: p for p in all_producers}
+    # Producers attending each market
+    attendees = db_fetchall(
+        """SELECT pm.market_id, pr.username, pr.business_name, pr.county
+           FROM producer_markets pm
+           JOIN producers pr ON pr.id = pm.producer_id"""
+    )
+    producer_markets: dict = {}
+    for a in attendees:
+        producer_markets.setdefault(a["market_id"], []).append(a)
 
+    # In-stock products per producer
+    products_rows = db_fetchall(
+        """SELECT p.id::TEXT AS id, p.name, p.price, p.stock, p.image_path AS image,
+                  pr.username AS producer
+           FROM products p
+           JOIN producers pr ON pr.id = p.producer_id
+           WHERE p.stock > 0"""
+    )
     products_by_producer: dict = {}
-    for prod in all_products:
-        u = prod.get("producer", "")
-        products_by_producer.setdefault(u, []).append(prod)
-
-    # Reverse index: market_id -> [producer_username, ...]
-    market_producers: dict = {}
-    for username, cfg in all_settings.items():
-        for mid in cfg.get("market_ids", []):
-            market_producers.setdefault(mid, []).append(username)
+    for p in products_rows:
+        products_by_producer.setdefault(p["producer"], []).append(p)
 
     enriched = []
-    for market in markets:
-        mid = market["id"]
-        attending = []
-        for u in market_producers.get(mid, []):
-            p_rec = producer_lookup.get(u)
-            if not p_rec:
-                continue
-            attending.append({
-                "username":      u,
-                "business_name": p_rec.get("business_name", u),
-                "county":        p_rec.get("county", ""),
-                "products": [
-                    {k: v for k, v in prod.items()}
-                    for prod in products_by_producer.get(u, [])
-                    if prod.get("stock", 0) > 0
-                ],
+    for m in markets:
+        producers_for_market = []
+        for a in producer_markets.get(m["id"], []):
+            producers_for_market.append({
+                "username":      a["username"],
+                "business_name": a["business_name"],
+                "county":        a["county"],
+                "products":      products_by_producer.get(a["username"], []),
             })
-        item = dict(market)
-        item["attending_producers"] = attending
+        item = dict(m)
+        item["attending_producers"] = producers_for_market
         enriched.append(item)
 
     counties = sorted({m["county"] for m in markets if m.get("county")})
@@ -868,51 +896,57 @@ def get_markets():
 
 @api.route("/producers", methods=["GET"])
 def get_producers():
-    """All producer profiles with a product_count field added."""
-    all_producers  = _load_json("producers.json", [])
-    all_products   = _load_json("products.json", [])
-    product_counts: dict = {}
-    for p in all_products:
-        u = p.get("producer", "")
-        product_counts[u] = product_counts.get(u, 0) + 1
-    result = []
-    for p in all_producers:
-        item = dict(p)
-        item["product_count"] = product_counts.get(p.get("username", ""), 0)
-        result.append(item)
-    return jsonify({"producers": result})
+    rows = db_fetchall(
+        """SELECT pr.username, pr.business_name, pr.county, pr.address, pr.eircode,
+                  pr.telephone, pr.description, pr.joined_at::TEXT AS joined,
+                  ARRAY(SELECT category FROM producer_categories WHERE producer_id = pr.id) AS categories,
+                  COUNT(p.id) AS product_count
+           FROM producers pr
+           LEFT JOIN products p ON p.producer_id = pr.id
+           GROUP BY pr.id
+           ORDER BY pr.business_name"""
+    )
+    return jsonify({"producers": rows})
 
 
 @api.route("/producers/<username>", methods=["GET"])
 def get_producer_profile(username):
-    """Single producer profile + their product listings."""
-    all_producers = _load_json("producers.json", [])
-    producer = next((p for p in all_producers if p.get("username") == username), None)
+    producer = db_fetchone(
+        """SELECT pr.username, pr.business_name, pr.county, pr.address, pr.eircode,
+                  pr.telephone, pr.description, pr.joined_at::TEXT AS joined,
+                  ARRAY(SELECT category FROM producer_categories WHERE producer_id = pr.id) AS categories
+           FROM producers pr WHERE pr.username = %s""",
+        (username,)
+    )
     if not producer:
         return jsonify({"status": "error", "message": "Producer not found"}), 404
-    all_products = _load_json("products.json", [])
-    products = [p for p in all_products if p.get("producer") == username]
-    return jsonify({"producer": producer, "products": products})
 
+    products = db_fetchall(
+        """SELECT p.id::TEXT AS id, p.name, p.description, p.price, p.stock, p.image_path AS image,
+                  p.category,
+                  ARRAY(SELECT delivery_method::TEXT FROM product_delivery_methods WHERE product_id = p.id) AS delivery_methods
+           FROM products p
+           JOIN producers pr ON pr.id = p.producer_id
+           WHERE pr.username = %s
+           ORDER BY p.name""",
+        (username,)
+    )
+    return jsonify({"producer": producer, "products": products})
 
 # ── Customer account data ─────────────────────────────────────────────────────
 
 @api.route("/account/me", methods=["GET"])
 @_require_customer
 def account_me():
-    """Return the authenticated customer's profile (password hash stripped)."""
-    username      = session["username"]
-    customers_file = os.path.join(UPLOAD_FOLDER, "customers.json")
-    customer: dict = {}
-    if os.path.exists(customers_file):
-        with open(customers_file, "r") as f:
-            try:
-                customers = json.load(f)
-                customer  = next((c for c in customers if c.get("username") == username), {})
-            except json.JSONDecodeError:
-                pass
-    safe = {k: v for k, v in customer.items() if k != "password_hash"}
-    return jsonify(safe)
+    username = session["username"]
+    customer = db_fetchone(
+        """SELECT username, display_name AS name, email, joined_at::TEXT AS joined
+           FROM customers WHERE username = %s""",
+        (username,)
+    )
+    if not customer:
+        return jsonify({}), 404
+    return jsonify(customer)
 
 # ── Producer settings ─────────────────────────────────────────────────────────
 
@@ -920,8 +954,37 @@ def account_me():
 @_require_producer
 def get_producer_settings():
     username = session["username"]
-    settings = _load_json("producer_settings.json", {})
-    return jsonify({"status": "success", "settings": settings.get(username, {})})
+    settings = db_fetchone(
+        """SELECT ps.payment_methods, ps.delivery_methods
+           FROM producer_settings ps
+           JOIN producers pr ON pr.id = ps.producer_id
+           WHERE pr.username = %s""",
+        (username,)
+    )
+    pickup_locations = db_fetchall(
+        """SELECT pl.id::TEXT AS id, pl.name, pl.address,
+                  pl.latitude AS lat, pl.longitude AS lng,
+                  pl.what3words AS w3w, pl.location_type AS type
+           FROM pickup_locations pl
+           JOIN producers pr ON pr.id = pl.producer_id
+           WHERE pr.username = %s""",
+        (username,)
+    )
+    market_ids = [
+        r["market_id"] for r in db_fetchall(
+            """SELECT pm.market_id FROM producer_markets pm
+               JOIN producers pr ON pr.id = pm.producer_id
+               WHERE pr.username = %s""",
+            (username,)
+        )
+    ]
+    result = {
+        "payment_methods":  list(settings["payment_methods"])  if settings and settings["payment_methods"]  else [],
+        "delivery_methods": list(settings["delivery_methods"]) if settings and settings["delivery_methods"] else [],
+        "pickup_locations": pickup_locations,
+        "market_ids":       market_ids,
+    }
+    return jsonify({"status": "success", "settings": result})
 
 
 @api.route("/producer/settings", methods=["POST"])
@@ -930,61 +993,98 @@ def get_producer_settings():
 def save_producer_settings():
     username = session["username"]
     data     = request.get_json(force=True, silent=True) or {}
-    settings = _load_json("producer_settings.json", {})
-    existing = settings.get(username, {})
 
-    if "payment_methods" in data:
-        allowed = {"card", "cash_collection", "cash_delivery"}
-        existing["payment_methods"] = [m for m in data["payment_methods"] if m in allowed]
+    with get_db() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("SELECT id FROM producers WHERE username = %s", (username,))
+            producer = cur.fetchone()
+            if not producer:
+                return jsonify({"status": "error", "message": "Producer not found"}), 404
+            producer_id = producer["id"]
 
-    if "delivery_methods" in data:
-        allowed = {"collect_in_person", "market_pickup", "dropoff_box", "producer_delivery"}
-        existing["delivery_methods"] = [m for m in data["delivery_methods"] if m in allowed]
+            # Ensure settings row exists
+            cur.execute(
+                "INSERT INTO producer_settings (producer_id) VALUES (%s) ON CONFLICT DO NOTHING",
+                (producer_id,)
+            )
 
-    if "pickup_locations" in data:
-        locs = []
-        for loc in data["pickup_locations"][:20]:
-            if not loc.get("name"):
-                continue
-            locs.append({
-                "id":      loc.get("id") or str(len(locs) + 1),
-                "name":    str(loc.get("name",    ""))[:100],
-                "address": str(loc.get("address", ""))[:200],
-                "lat":     float(loc["lat"]) if loc.get("lat") else None,
-                "lng":     float(loc["lng"]) if loc.get("lng") else None,
-                "w3w":     str(loc.get("w3w",  ""))[:80],
-                "type":    str(loc.get("type", "farm"))[:30],
-            })
-        existing["pickup_locations"] = locs
+            if "payment_methods" in data:
+                allowed = {"card", "cash_collection", "cash_delivery"}
+                pm = [m for m in data["payment_methods"] if m in allowed]
+                cur.execute(
+                    "UPDATE producer_settings SET payment_methods = %s::payment_method_t[], updated_at = now() WHERE producer_id = %s",
+                    (pm, producer_id)
+                )
 
-    if "market_ids" in data:
-        all_markets  = _load_json("markets.json", [])
-        valid_ids    = {m["id"] for m in all_markets}
-        existing["market_ids"] = [mid for mid in data["market_ids"] if mid in valid_ids]
+            if "delivery_methods" in data:
+                allowed = {"collect_in_person", "market_pickup", "dropoff_box", "producer_delivery"}
+                dm = [m for m in data["delivery_methods"] if m in allowed]
+                cur.execute(
+                    "UPDATE producer_settings SET delivery_methods = %s::delivery_method_t[], updated_at = now() WHERE producer_id = %s",
+                    (dm, producer_id)
+                )
 
-    settings[username] = existing
-    _save_json("producer_settings.json", settings)
+            if "pickup_locations" in data:
+                cur.execute("DELETE FROM pickup_locations WHERE producer_id = %s", (producer_id,))
+                for loc in data["pickup_locations"][:20]:
+                    if not loc.get("name"):
+                        continue
+                    cur.execute(
+                        """INSERT INTO pickup_locations (producer_id, name, address, latitude, longitude, what3words, location_type)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                        (
+                            producer_id,
+                            str(loc.get("name", ""))[:100],
+                            str(loc.get("address", ""))[:200] or None,
+                            float(loc["lat"]) if loc.get("lat") else None,
+                            float(loc["lng"]) if loc.get("lng") else None,
+                            str(loc.get("w3w", ""))[:80] or None,
+                            str(loc.get("type", "farm"))[:30],
+                        )
+                    )
+
+            if "market_ids" in data:
+                cur.execute(
+                    "SELECT id FROM markets WHERE id = ANY(%s)",
+                    (data["market_ids"],)
+                )
+                valid_ids = [r["id"] for r in cur.fetchall()]
+                cur.execute("DELETE FROM producer_markets WHERE producer_id = %s", (producer_id,))
+                for mid in valid_ids:
+                    cur.execute(
+                        "INSERT INTO producer_markets (producer_id, market_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                        (producer_id, mid)
+                    )
+
     return jsonify({"status": "success"})
 
 
 @api.route("/producer/pickup-locations", methods=["GET"])
 def get_pickup_locations():
-    """Public — returns pickup locations for producers listed in the cart."""
     usernames = request.args.getlist("u")
     if not usernames:
         return jsonify({})
-    settings = _load_json("producer_settings.json", {})
-    result   = {}
-    for u in usernames[:10]:
-        cfg      = settings.get(u, {})
-        result[u] = {
-            "pickup_locations": cfg.get("pickup_locations", []),
-            "delivery_methods": cfg.get(
-                "delivery_methods",
-                ["collect_in_person", "market_pickup", "dropoff_box", "producer_delivery"],
-            ),
-        }
-    return jsonify(result)
+
+    rows = db_fetchall(
+        """SELECT pr.username,
+                  COALESCE(
+                      (SELECT json_agg(json_build_object(
+                          'id', pl.id::TEXT, 'name', pl.name, 'address', pl.address,
+                          'lat', pl.latitude, 'lng', pl.longitude, 'w3w', pl.what3words, 'type', pl.location_type
+                      )) FROM pickup_locations pl WHERE pl.producer_id = pr.id),
+                      '[]'::json
+                  ) AS pickup_locations,
+                  COALESCE(ps.delivery_methods::TEXT[], ARRAY['collect_in_person','market_pickup','dropoff_box','producer_delivery']) AS delivery_methods
+           FROM producers pr
+           LEFT JOIN producer_settings ps ON ps.producer_id = pr.id
+           WHERE pr.username = ANY(%s)
+           LIMIT 10""",
+        (usernames[:10],)
+    )
+    return jsonify({r["username"]: {
+        "pickup_locations": r["pickup_locations"] or [],
+        "delivery_methods": list(r["delivery_methods"]) if r["delivery_methods"] else [],
+    } for r in rows})
 
 
 @api.route("/producer/product-delivery", methods=["POST"])
@@ -999,195 +1099,168 @@ def update_product_delivery():
     allowed = {"collect_in_person", "market_pickup", "dropoff_box", "producer_delivery"}
     methods = [m for m in methods if m in allowed]
 
-    products = _load_json("products.json", [])
-    updated  = False
-    for p in products:
-        if p.get("id") == int(product_id) and p.get("producer") == username:
-            p["delivery_methods"] = methods
-            updated = True
-            break
-
-    if not updated:
+    # Verify product belongs to this producer
+    product = db_fetchone(
+        """SELECT p.id FROM products p
+           JOIN producers pr ON pr.id = p.producer_id
+           WHERE p.id = %s::UUID AND pr.username = %s""",
+        (product_id, username)
+    )
+    if not product:
         return jsonify({"status": "error", "message": "Product not found or not yours"}), 404
 
-    _save_json("products.json", products)
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM product_delivery_methods WHERE product_id = %s", (product["id"],))
+            for m in methods:
+                cur.execute(
+                    "INSERT INTO product_delivery_methods (product_id, delivery_method) VALUES (%s, %s::delivery_method_t)",
+                    (product["id"], m)
+                )
+
     return jsonify({"status": "success"})
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Admin analytics
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _parse_order_total(order) -> float:
-    """Safely extract a numeric total from either old (string) or new (float) order format."""
-    t = order.get("total", 0)
-    if isinstance(t, (int, float)):
-        return float(t)
-    # Old format: "€15.50"
-    try:
-        return float(str(t).replace("€", "").strip())
-    except (ValueError, TypeError):
-        return 0.0
-
+# ── Admin analytics ───────────────────────────────────────────────────────────
 
 @api.route("/admin/analytics", methods=["GET"])
 @_require_admin
 @limiter.limit("30 per minute")
 def admin_analytics():
-    orders     = _load_json("orders.json",   [])
-    customers  = _load_json("customers.json", [])
-    producers  = _load_json("producers.json", [])
-    products   = _load_json("products.json",  [])
-    markets    = _load_json("markets.json",   [])
-    settings   = _load_json("producer_settings.json", {})
+    try:
+        # Overview KPIs
+        overview_row = db_fetchone(
+            """SELECT
+               (SELECT COUNT(*) FROM customers)::INT                                          AS total_customers,
+               (SELECT COUNT(*) FROM producers)::INT                                          AS total_producers,
+               (SELECT COUNT(*) FROM products)::INT                                           AS total_products,
+               (SELECT COUNT(*) FROM orders)::INT                                             AS total_orders,
+               (SELECT COALESCE(SUM(total), 0)::FLOAT FROM orders)                           AS total_revenue,
+               (SELECT COUNT(*) FROM markets)::INT                                            AS active_markets,
+               (SELECT COUNT(*) FROM products WHERE stock > 0 AND stock <= 5)::INT           AS low_stock_products,
+               (SELECT COUNT(*) FROM products WHERE stock = 0)::INT                          AS out_of_stock_products"""
+        )
+        total_orders   = overview_row["total_orders"]
+        total_revenue  = float(overview_row["total_revenue"])
+        overview = dict(overview_row)
+        overview["avg_order_value"] = round(total_revenue / total_orders, 2) if total_orders else 0.0
+        overview["total_revenue"]   = round(total_revenue, 2)
 
-    # ── Overview ──────────────────────────────────────────────────────────────
-    total_revenue = sum(_parse_order_total(o) for o in orders)
-    overview = {
-        "total_customers":  len(customers),
-        "total_producers":  len(producers),
-        "total_products":   len(products),
-        "total_orders":     len(orders),
-        "total_revenue":    round(total_revenue, 2),
-        "active_markets":   len(markets),
-        "avg_order_value":  round(total_revenue / len(orders), 2) if orders else 0.0,
-        "low_stock_products": sum(1 for p in products if 0 < int(p.get("stock", 0)) <= 5),
-        "out_of_stock_products": sum(1 for p in products if int(p.get("stock", 0)) == 0),
-    }
+        # Revenue / orders by date
+        orders_by_date = db_fetchall(
+            """SELECT placed_at::DATE::TEXT AS date,
+                      COUNT(*)::INT         AS count,
+                      ROUND(SUM(total)::NUMERIC, 2)::FLOAT AS revenue
+               FROM orders
+               GROUP BY placed_at::DATE
+               ORDER BY date"""
+        )
 
-    # ── Revenue / orders by date ───────────────────────────────────────────────
-    date_map: dict = {}
-    for o in orders:
-        raw = o.get("date", "")
-        day = raw[:10] if raw else "unknown"
-        entry = date_map.setdefault(day, {"date": day, "count": 0, "revenue": 0.0})
-        entry["count"]   += 1
-        entry["revenue"] += _parse_order_total(o)
-    orders_by_date = sorted(date_map.values(), key=lambda x: x["date"])
-    for e in orders_by_date:
-        e["revenue"] = round(e["revenue"], 2)
+        # Top products
+        top_products = db_fetchall(
+            """SELECT oi.product_name AS name,
+                      COUNT(DISTINCT oi.order_id)::INT AS orders,
+                      SUM(oi.quantity)::INT             AS qty,
+                      ROUND(SUM(oi.unit_price * oi.quantity)::NUMERIC, 2)::FLOAT AS revenue
+               FROM order_items oi
+               GROUP BY oi.product_name
+               ORDER BY qty DESC
+               LIMIT 10"""
+        )
 
-    # ── Top products ───────────────────────────────────────────────────────────
-    product_stats: dict = {}
-    for o in orders:
-        for item in o.get("items", []):
-            pid  = str(item.get("product_id", ""))
-            name = item.get("name", pid)
-            key  = pid or name
-            s = product_stats.setdefault(key, {"name": name, "orders": 0, "qty": 0, "revenue": 0.0})
-            qty = int(item.get("qty", 1))
-            s["orders"]  += 1
-            s["qty"]     += qty
-            s["revenue"] += float(item.get("price", 0)) * qty
-    top_products = sorted(product_stats.values(), key=lambda x: x["qty"], reverse=True)[:10]
-    for p in top_products:
-        p["revenue"] = round(p["revenue"], 2)
+        # Top producers
+        top_producers = db_fetchall(
+            """SELECT COALESCE(pr.username, 'unknown') AS username,
+                      COALESCE(pr.business_name, oi.product_name) AS business_name,
+                      COUNT(DISTINCT oi.order_id)::INT AS orders,
+                      SUM(oi.quantity)::INT             AS qty,
+                      ROUND(SUM(oi.unit_price * oi.quantity)::NUMERIC, 2)::FLOAT AS revenue
+               FROM order_items oi
+               LEFT JOIN producers pr ON pr.id = oi.producer_id
+               GROUP BY pr.id, pr.username, pr.business_name, oi.product_name
+               ORDER BY revenue DESC
+               LIMIT 10"""
+        )
 
-    # ── Top producers ──────────────────────────────────────────────────────────
-    producer_stats: dict = {}
-    producer_names = {p["username"]: p.get("business_name", p["username"]) for p in producers}
-    for o in orders:
-        for item in o.get("items", []):
-            u  = item.get("producer_username", "")
-            bn = item.get("producer_name") or producer_names.get(u, u)
-            s  = producer_stats.setdefault(u, {"username": u, "business_name": bn, "orders": 0, "qty": 0, "revenue": 0.0})
-            qty = int(item.get("qty", 1))
-            s["orders"]  += 1
-            s["qty"]     += qty
-            s["revenue"] += float(item.get("price", 0)) * qty
-    top_producers = sorted(producer_stats.values(), key=lambda x: x["revenue"], reverse=True)[:10]
-    for p in top_producers:
-        p["revenue"] = round(p["revenue"], 2)
+        # Category breakdown
+        category_breakdown = db_fetchall(
+            """SELECT COALESCE(p.category, 'Uncategorised') AS category,
+                      SUM(oi.quantity)::INT AS qty,
+                      ROUND(SUM(oi.unit_price * oi.quantity)::NUMERIC, 2)::FLOAT AS revenue
+               FROM order_items oi
+               LEFT JOIN products p ON p.id = oi.product_id
+               GROUP BY COALESCE(p.category, 'Uncategorised')
+               ORDER BY qty DESC"""
+        )
 
-    # ── Category breakdown ─────────────────────────────────────────────────────
-    product_cat = {str(p.get("id", "")): p.get("category", "Uncategorised") for p in products}
-    cat_stats: dict = {}
-    for o in orders:
-        for item in o.get("items", []):
-            cat = product_cat.get(str(item.get("product_id", "")), "Uncategorised")
-            qty = int(item.get("qty", 1))
-            s   = cat_stats.setdefault(cat, {"category": cat, "qty": 0, "revenue": 0.0})
-            s["qty"]     += qty
-            s["revenue"] += float(item.get("price", 0)) * qty
-    category_breakdown = sorted(cat_stats.values(), key=lambda x: x["qty"], reverse=True)
-    for c in category_breakdown:
-        c["revenue"] = round(c["revenue"], 2)
+        # Delivery method breakdown
+        delivery_rows = db_fetchall(
+            """SELECT delivery_method::TEXT AS method, COUNT(*)::INT AS count
+               FROM orders GROUP BY delivery_method"""
+        )
+        delivery_counts = {r["method"]: r["count"] for r in delivery_rows}
 
-    # ── Delivery method breakdown ──────────────────────────────────────────────
-    delivery_counts: dict = {}
-    for o in orders:
-        method = o.get("delivery_method") or "unknown"
-        delivery_counts[method] = delivery_counts.get(method, 0) + 1
+        # Orders by location (town/eircode)
+        orders_by_location = db_fetchall(
+            """SELECT COALESCE(NULLIF(delivery_town, ''), NULLIF(delivery_eircode, ''), 'Unknown') AS location,
+                      COUNT(*)::INT AS count,
+                      ROUND(SUM(total)::NUMERIC, 2)::FLOAT AS revenue
+               FROM orders
+               GROUP BY COALESCE(NULLIF(delivery_town, ''), NULLIF(delivery_eircode, ''), 'Unknown')
+               ORDER BY count DESC
+               LIMIT 15"""
+        )
 
-    # ── Orders by county ──────────────────────────────────────────────────────
-    county_stats: dict = {}
-    for o in orders:
-        delivery = o.get("delivery") or {}
-        eircode  = delivery.get("eircode", "")
-        town     = delivery.get("town", "")
-        # Best-effort county resolution: look up producer county for non-delivery orders
-        county   = delivery.get("county") or ""
-        if not county and eircode:
-            county = "Unknown"   # eircode routing not implemented
-        label = county or town or "Unknown"
-        s = county_stats.setdefault(label, {"location": label, "count": 0, "revenue": 0.0})
-        s["count"]   += 1
-        s["revenue"] += _parse_order_total(o)
-    orders_by_location = sorted(county_stats.values(), key=lambda x: x["count"], reverse=True)[:15]
-    for e in orders_by_location:
-        e["revenue"] = round(e["revenue"], 2)
+        # Customer growth (cumulative)
+        growth_rows = db_fetchall(
+            "SELECT joined_at::DATE::TEXT AS date FROM customers ORDER BY joined_at"
+        )
+        growth = []
+        for i, r in enumerate(growth_rows, 1):
+            growth.append({"date": r["date"], "cumulative": i})
 
-    # ── Customer growth (cumulative by join date) ─────────────────────────────
-    join_dates = sorted(c.get("joined", "unknown") for c in customers if c.get("joined"))
-    growth = []
-    for i, d in enumerate(join_dates, 1):
-        growth.append({"date": d, "cumulative": i})
+        # Producer counties
+        producer_counties = db_fetchall(
+            """SELECT COALESCE(county, 'Unknown') AS county, COUNT(*)::INT AS count
+               FROM producers GROUP BY COALESCE(county, 'Unknown') ORDER BY count DESC"""
+        )
 
-    # ── Producer counties breakdown ───────────────────────────────────────────
-    producer_county_map: dict = {}
-    for p in producers:
-        county = p.get("county", "Unknown") or "Unknown"
-        producer_county_map[county] = producer_county_map.get(county, 0) + 1
-    producer_counties = [{"county": k, "count": v} for k, v in
-                         sorted(producer_county_map.items(), key=lambda x: x[1], reverse=True)]
+        # Market attendance
+        market_attendance = db_fetchall(
+            """SELECT m.id AS market_id, m.name, COUNT(pm.producer_id)::INT AS producer_count
+               FROM markets m
+               LEFT JOIN producer_markets pm ON pm.market_id = m.id
+               GROUP BY m.id, m.name
+               ORDER BY producer_count DESC"""
+        )
 
-    # ── Market attendance (producers per market) ──────────────────────────────
-    market_name_map = {m["id"]: m["name"] for m in markets}
-    market_attendance: dict = {}
-    for username, cfg in settings.items():
-        for mid in cfg.get("market_ids", []):
-            s = market_attendance.setdefault(mid, {"market_id": mid, "name": market_name_map.get(mid, mid), "producer_count": 0})
-            s["producer_count"] += 1
-    market_attendance_list = sorted(market_attendance.values(), key=lambda x: x["producer_count"], reverse=True)
+        # Recent orders
+        recent_orders = db_fetchall(
+            """SELECT o.id::TEXT AS id,
+                      COALESCE(c.username, o.delivery_email, 'guest') AS customer,
+                      o.placed_at::TEXT AS date,
+                      o.total::FLOAT,
+                      o.status::TEXT,
+                      o.delivery_method::TEXT AS delivery_method,
+                      (SELECT SUM(quantity)::INT FROM order_items WHERE order_id = o.id) AS item_count
+               FROM orders o
+               LEFT JOIN customers c ON c.id = o.customer_id
+               ORDER BY o.placed_at DESC
+               LIMIT 20"""
+        )
 
-    # ── Recent orders (last 20, most recent first) ────────────────────────────
-    def _order_sort_key(o):
-        raw = o.get("date", "")
-        return raw if raw else ""
-    recent_orders = sorted(orders, key=_order_sort_key, reverse=True)[:20]
-    # Sanitise for JSON — strip password-adjacent fields
-    safe_orders = []
-    for o in recent_orders:
-        safe_orders.append({
-            "id":              o.get("id"),
-            "customer":        o.get("customer") or (o.get("delivery") or {}).get("email", "guest"),
-            "date":            o.get("date", ""),
-            "total":           _parse_order_total(o),
-            "status":          o.get("status", ""),
-            "delivery_method": o.get("delivery_method", ""),
-            "item_count":      sum(int(i.get("qty", 1)) for i in o.get("items", [])),
+        return jsonify({
+            "overview":           overview,
+            "orders_by_date":     orders_by_date,
+            "top_products":       top_products,
+            "top_producers":      top_producers,
+            "category_breakdown": category_breakdown,
+            "delivery_counts":    delivery_counts,
+            "orders_by_location": orders_by_location,
+            "customer_growth":    growth,
+            "producer_counties":  producer_counties,
+            "market_attendance":  market_attendance,
+            "recent_orders":      recent_orders,
         })
-
-    return jsonify({
-        "overview":           overview,
-        "orders_by_date":     orders_by_date,
-        "top_products":       top_products,
-        "top_producers":      top_producers,
-        "category_breakdown": category_breakdown,
-        "delivery_counts":    delivery_counts,
-        "orders_by_location": orders_by_location,
-        "customer_growth":    growth,
-        "producer_counties":  producer_counties,
-        "market_attendance":  market_attendance_list,
-        "recent_orders":      safe_orders,
-    })
+    except Exception as e:
+        print(f"[admin_analytics] Error: {e}")
+        return jsonify({"status": "error", "message": "Analytics query failed"}), 500
