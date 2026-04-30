@@ -266,7 +266,8 @@ Irish Grown – Producer Portal
     margin-bottom: 7px !important;
   }
   .form-group input,
-  .form-group textarea {
+  .form-group textarea,
+  .form-group select {
     background: rgba(255,255,255,0.08) !important;
     border: 1.5px solid rgba(255,255,255,0.2) !important;
     border-radius: 9px !important;
@@ -275,14 +276,39 @@ Irish Grown – Producer Portal
     font-family: inherit !important;
     font-size: 0.95rem !important;
     transition: border-color 0.2s, background 0.2s !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
   }
+  .form-group select option { background: #0a2e16; }
   .form-group input:focus,
-  .form-group textarea:focus {
+  .form-group textarea:focus,
+  .form-group select:focus {
     outline: none !important;
     border-color: #1bc467 !important;
     background: rgba(255,255,255,0.12) !important;
   }
   .form-group input[type="file"] { cursor: pointer !important; }
+  .allergen-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .allergen-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-size: 0.82rem;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .allergen-check:hover { background: rgba(255,255,255,0.1); }
+  .allergen-check input { accent-color: #1bc467; cursor: pointer; flex-shrink: 0; }
+  .modal-content { max-height: 88vh !important; overflow-y: auto !important; }
   .submit-btn {
     background: linear-gradient(135deg, #14a356, #1bc467) !important;
     border-radius: 10px !important;
@@ -1035,6 +1061,24 @@ Irish Grown – Producer Portal
         <input type="text" id="product-name" name="name" placeholder="e.g. Free-range Eggs" required>
       </div>
       <div class="form-group">
+        <label for="product-category">Category</label>
+        <select id="product-category" name="category" required>
+          <option value="" disabled selected>Select a category…</option>
+          <option>Dairy &amp; Eggs</option>
+          <option>Meat &amp; Poultry</option>
+          <option>Fish &amp; Seafood</option>
+          <option>Fruit &amp; Vegetables</option>
+          <option>Baked Goods</option>
+          <option>Preserves &amp; Jams</option>
+          <option>Honey &amp; Bee Products</option>
+          <option>Drinks &amp; Beverages</option>
+          <option>Herbs &amp; Spices</option>
+          <option>Grains &amp; Pulses</option>
+          <option>Ready Meals &amp; Sauces</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <div class="form-group">
         <label for="product-image">Product Image</label>
         <input type="file" id="product-image" name="image" accept="image/*">
       </div>
@@ -1045,6 +1089,25 @@ Irish Grown – Producer Portal
       <div class="form-group">
         <label for="product-stock">Initial Stock Level</label>
         <input type="number" id="product-stock" name="stock" value="0" min="0">
+      </div>
+      <div class="form-group">
+        <label>Allergens present <span style="opacity:0.5;font-size:0.75rem;text-transform:none;letter-spacing:0;">(tick all that apply)</span></label>
+        <div class="allergen-grid">
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="gluten"> Cereals / Gluten</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="milk"> Milk</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="eggs"> Eggs</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="nuts"> Tree Nuts</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="peanuts"> Peanuts</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="soybeans"> Soybeans</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="fish"> Fish</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="crustaceans"> Crustaceans</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="molluscs"> Molluscs</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="celery"> Celery</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="mustard"> Mustard</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="sesame"> Sesame</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="sulphites"> Sulphites</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="lupin"> Lupin</label>
+        </div>
       </div>
       <button type="submit" class="submit-btn">Create Product</button>
     </form>
