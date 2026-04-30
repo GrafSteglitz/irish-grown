@@ -1,3 +1,4 @@
+import hmac
 import os
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify
 from dotenv import load_dotenv
@@ -64,6 +65,35 @@ def set_security_headers(response):
     response.headers['Referrer-Policy']        = 'strict-origin-when-cross-origin'
     response.headers['Permissions-Policy']     = 'geolocation=(), camera=(), microphone=()'
     return response
+
+# ── Test-mode gate ────────────────────────────────────────────────────────────
+_APP_MODE         = os.getenv("MODE", "live").lower()
+_TEST_ADMIN_PASS  = os.getenv("TEST_ADMIN_PASSWORD", "")
+_TEST_LOCK_EXEMPT = {"/test-login"}
+
+@app.before_request
+def test_mode_gate():
+    if _APP_MODE != "test":
+        return
+    if request.path in _TEST_LOCK_EXEMPT:
+        return
+    # Allow static assets so the lock page can load its CSS/JS
+    if request.path.startswith("/static/"):
+        return
+    if not session.get("test_authenticated"):
+        return redirect(url_for("test_login", next=request.path))
+
+@app.route("/test-login", methods=["GET", "POST"])
+def test_login():
+    error = None
+    if request.method == "POST":
+        entered = request.form.get("password", "")
+        if _TEST_ADMIN_PASS and hmac.compare_digest(entered, _TEST_ADMIN_PASS):
+            session["test_authenticated"] = True
+            destination = request.form.get("next") or url_for("index")
+            return redirect(destination)
+        error = "Incorrect password."
+    return render_template("test_login.html", next=request.args.get("next", ""), error=error)
 
 # ── Session setup ─────────────────────────────────────────────────────────────
 @app.before_request
