@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Irish Grown – Preview Access</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background: var(--bg-dark, #0e1a12);
+        }
+        .lock-card {
+            background: var(--card-bg, #16241a);
+            border: 1px solid var(--border, #2a3d2e);
+            border-radius: 12px;
+            padding: 2.5rem 2rem;
+            width: 100%;
+            max-width: 380px;
+            text-align: center;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+        }
+        .lock-card h1 {
+            font-size: 1.4rem;
+            margin: 0 0 0.4rem;
+            color: var(--green, #1bc467);
+        }
+        .lock-card p {
+            font-size: 0.85rem;
+            color: var(--text-muted, #7a9a82);
+            margin: 0 0 1.6rem;
+        }
+        .lock-card input[type="password"] {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.65rem 0.9rem;
+            border-radius: 6px;
+            border: 1px solid var(--border, #2a3d2e);
+            background: var(--input-bg, #0e1a12);
+            color: var(--text, #d4e8d8);
+            font-size: 1rem;
+            margin-bottom: 1rem;
+        }
+        .lock-card button {
+            width: 100%;
+            padding: 0.65rem;
+            border-radius: 6px;
+            border: none;
+            background: var(--green, #1bc467);
+            color: #0e1a12;
+            font-weight: 700;
+            font-size: 1rem;
+            cursor: pointer;
+        }
+        .lock-card button:hover { opacity: 0.88; }
+        .lock-error {
+            color: #ff8080;
+            font-size: 0.82rem;
+            margin: -0.5rem 0 0.8rem;
+        }
+        .test-badge {
+            display: inline-block;
+            background: #ff9f0a22;
+            color: #ff9f0a;
+            border: 1px solid #ff9f0a55;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            padding: 2px 8px;
+            margin-bottom: 1.2rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="lock-card">
+        <div class="test-badge">TEST MODE</div>
+        <h1>Irish Grown</h1>
+        <p>This site is password-protected during development.</p>
+        <form method="POST">
+            <input type="hidden" name="next" value="{{ next }}">
+            <input type="password" name="password" placeholder="Admin password" autofocus autocomplete="current-password">
+            {% if error %}
+            <div class="lock-error">{{ error }}</div>
+            {% endif %}
+            <button type="submit">Enter</button>
+        </form>
+    </div>
+</body>
+</html>
