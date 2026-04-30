@@ -82,6 +82,7 @@
         <h1>Irish Grown</h1>
         <p>This site is password-protected during development.</p>
         <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ next }}">
             <input type="password" name="password" placeholder="Admin password" autofocus autocomplete="current-password">
             {% if error %}
