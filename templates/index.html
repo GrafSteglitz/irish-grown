@@ -248,12 +248,11 @@ Irish Grown – Fresh from Ireland's Finest Producers
   /* Map */
   .map-section { margin-top: 28px; }
   .map-section h3 { text-align: center; margin-bottom: 14px; }
-  .map-section iframe {
+  #producer-map {
     width: 100%;
     height: 320px;
     border-radius: 14px;
     border: 2px solid rgba(255,255,255,0.3);
-    display: block;
   }
 
   /* Section headings */
@@ -612,10 +611,41 @@ Irish Grown – Fresh from Ireland's Finest Producers
     <!-- Map -->
     <div class="map-section">
       <h3><i data-lucide="map-pin"></i> Local Producers Near You</h3>
-      <iframe allow="geolocation"
-              src="https://api.maptiler.com/maps/streets-v4/?key=8BqITlUwuZGlrDfOT8wd#10.7/51.88983/-8.43203"
-              title="Local producers map"></iframe>
+      <div id="producer-map"></div>
     </div>
+    <script>
+    (function () {
+      const IRELAND = [53.5, -8.0];
+      const map = L.map('producer-map').setView(IRELAND, 7);
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        maxZoom: 19,
+      }).addTo(map);
+
+      function flyTo(lat, lng, label) {
+        map.flyTo([lat, lng], 11, { duration: 1.5 });
+        L.marker([lat, lng]).addTo(map).bindPopup(label).openPopup();
+      }
+
+      function ipFallback() {
+        fetch('https://ipapi.co/json/')
+          .then(r => r.json())
+          .then(d => { if (d.latitude && d.longitude) flyTo(d.latitude, d.longitude, d.city ? 'Near ' + d.city : 'Your area'); })
+          .catch(() => {});
+      }
+
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          p  => flyTo(p.coords.latitude, p.coords.longitude, 'Your location'),
+          () => ipFallback(),
+          { timeout: 6000 }
+        );
+      } else {
+        ipFallback();
+      }
+    })();
+    </script>
   </div>
 
   <!-- Why Irish Grown -->
