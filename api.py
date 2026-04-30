@@ -1102,6 +1102,71 @@ def get_pickup_locations():
     } for r in rows})
 
 
+@api.route("/producer/products", methods=["GET"])
+@_require_producer
+def get_producer_products():
+    username = session["username"]
+    rows = db_fetchall(
+        """SELECT p.id::TEXT AS id, p.name, p.price, p.stock, p.image_path AS image,
+                  p.category, p.description, pr.username AS producer,
+                  ARRAY(SELECT delivery_method::TEXT FROM product_delivery_methods
+                        WHERE product_id = p.id) AS delivery_methods
+           FROM products p
+           JOIN producers pr ON pr.id = p.producer_id
+           WHERE pr.username = %s
+           ORDER BY p.name""",
+        (username,)
+    )
+    return jsonify(rows)
+
+
+@api.route("/producer/orders", methods=["GET"])
+@_require_producer
+def get_producer_orders():
+    username = session["username"]
+    rows = db_fetchall(
+        """SELECT DISTINCT o.id::TEXT AS id,
+                  COALESCE(c.username, o.delivery_email, 'guest') AS customer,
+                  o.placed_at::TEXT AS date,
+                  o.total::FLOAT AS total,
+                  o.status::TEXT AS status
+           FROM orders o
+           JOIN order_items oi ON oi.order_id = o.id
+           JOIN producers pr ON pr.id = oi.producer_id
+           LEFT JOIN customers c ON c.id = o.customer_id
+           WHERE pr.username = %s
+           ORDER BY o.placed_at DESC""",
+        (username,)
+    )
+    return jsonify(rows)
+
+
+@api.route("/producer/transactions", methods=["GET"])
+@_require_producer
+def get_producer_transactions():
+    username = session["username"]
+    rows = db_fetchall(
+        """SELECT DISTINCT
+                  'TXN-' || UPPER(SUBSTRING(o.id::TEXT, 1, 8)) AS id,
+                  o.placed_at::TEXT AS date,
+                  'Sale' AS type,
+                  '€' || ROUND(o.total::NUMERIC, 2) AS amount,
+                  CASE o.status
+                      WHEN 'delivered' THEN 'Completed'
+                      WHEN 'cancelled' THEN 'Cancelled'
+                      WHEN 'refunded'  THEN 'Cancelled'
+                      ELSE 'Pending'
+                  END AS status
+           FROM orders o
+           JOIN order_items oi ON oi.order_id = o.id
+           JOIN producers pr ON pr.id = oi.producer_id
+           WHERE pr.username = %s
+           ORDER BY o.placed_at DESC""",
+        (username,)
+    )
+    return jsonify(rows)
+
+
 @api.route("/producer/product-delivery", methods=["POST"])
 @_require_producer
 @limiter.limit("60 per minute")

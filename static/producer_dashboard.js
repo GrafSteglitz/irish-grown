@@ -121,7 +121,7 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
                         const res = await fetch('/api/producer/product-delivery', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-                            body: JSON.stringify({ product_id: parseInt(pid), delivery_methods: methods }),
+                            body: JSON.stringify({ product_id: pid, delivery_methods: methods }),
                         });
                         const data = await res.json();
                         if (msgEl) {
