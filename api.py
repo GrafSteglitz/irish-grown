@@ -78,6 +78,28 @@ ALLOWED_MIMES      = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 MAX_UPLOAD_BYTES   = 5 * 1024 * 1024
 UPLOAD_FOLDER      = "static"
 
+# EU 14 mandatory declarable allergens
+_VALID_ALLERGENS = {
+    "gluten", "crustaceans", "eggs", "fish", "peanuts", "soybeans",
+    "milk", "nuts", "celery", "mustard", "sesame", "sulphites",
+    "lupin", "molluscs",
+}
+
+PRODUCT_CATEGORIES = [
+    "Dairy & Eggs",
+    "Meat & Poultry",
+    "Fish & Seafood",
+    "Fruit & Vegetables",
+    "Baked Goods",
+    "Preserves & Jams",
+    "Honey & Bee Products",
+    "Drinks & Beverages",
+    "Herbs & Spices",
+    "Grains & Pulses",
+    "Ready Meals & Sauces",
+    "Other",
+]
+
 # ── Test bypass ───────────────────────────────────────────────────────────────
 # Credentials that let you walk through producer onboarding without touching
 # the database — useful for UI testing.  Nothing is persisted.
@@ -777,19 +799,23 @@ def add_product():
     stock       = int(request.form.get("stock",   "0") or 0)
     price       = float(request.form.get("price", "0") or 0)
     category    = request.form.get("category", "") or None
+    allergens   = [a for a in request.form.getlist("allergens") if a in _VALID_ALLERGENS]
     username    = session.get("username")
 
+    if not category:
+        return jsonify({"status": "error", "message": "Please select a product category"}), 400
+
     row = db_fetchone(
-        """INSERT INTO products (producer_id, name, description, price, stock, category, image_path)
-           SELECT p.id, %s, %s, %s, %s, %s, %s FROM producers p WHERE p.username = %s
+        """INSERT INTO products (producer_id, name, description, price, stock, category, allergens, image_path)
+           SELECT p.id, %s, %s, %s, %s, %s, %s, %s FROM producers p WHERE p.username = %s
            RETURNING id""",
-        (name, description or None, price, stock, category, image_path, username)
+        (name, description or None, price, stock, category, allergens, image_path, username)
     )
 
     return jsonify({
-        "status":    "success",
-        "message":   "Product added successfully",
-        "image_url": f"/static/{image_path}" if image_path else None,
+        "status":     "success",
+        "message":    "Product added successfully",
+        "image_url":  f"/static/{image_path}" if image_path else None,
         "product_id": str(row["id"]) if row else None,
     }), 200
 
@@ -1108,7 +1134,7 @@ def get_producer_products():
     username = session["username"]
     rows = db_fetchall(
         """SELECT p.id::TEXT AS id, p.name, p.price, p.stock, p.image_path AS image,
-                  p.category, p.description, pr.username AS producer,
+                  p.category, p.allergens, p.description, pr.username AS producer,
                   ARRAY(SELECT delivery_method::TEXT FROM product_delivery_methods
                         WHERE product_id = p.id) AS delivery_methods
            FROM products p
