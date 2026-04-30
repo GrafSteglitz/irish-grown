@@ -78,6 +78,12 @@ ALLOWED_MIMES      = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 MAX_UPLOAD_BYTES   = 5 * 1024 * 1024
 UPLOAD_FOLDER      = "static"
 
+# ── Test bypass ───────────────────────────────────────────────────────────────
+# Credentials that let you walk through producer onboarding without touching
+# the database — useful for UI testing.  Nothing is persisted.
+_TEST_PRODUCER_USERNAME = "testproducer123"
+_TEST_PRODUCER_PASSWORD = "password"
+
 DELIVERY_FEES = {
     "collect_in_person": 0.0,
     "market_pickup":     0.0,
@@ -236,6 +242,9 @@ def producer_onboarding_account():
     username = data.get("username", "").strip()
     password = data.get("password", "")
 
+    if username == _TEST_PRODUCER_USERNAME and password == _TEST_PRODUCER_PASSWORD:
+        return jsonify({"status": "success"})
+
     username_ok = validate_username(username)
     if not username_ok[0]:
         return jsonify({"status": "error", "message": username_ok[1]})
@@ -268,6 +277,12 @@ def producer_onboarding_complete():
         phone       = data.get("phone",       "").strip()
         categories  = data.get("categories",  [])
         description = data.get("description", "").strip()
+
+        if username == _TEST_PRODUCER_USERNAME and password == _TEST_PRODUCER_PASSWORD:
+            session["user_type"] = "producer"
+            session["username"]  = _TEST_PRODUCER_USERNAME
+            session["logged_in"] = True
+            return jsonify({"status": "success", "redirect": "/producer_dashboard"})
 
         if not all([username, password, biz_name, address, eircode, county, phone]):
             return jsonify({"status": "error", "message": "Missing required fields"})
