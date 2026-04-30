@@ -397,9 +397,9 @@ Irish Grown – Producer Portal
   import { initProducerDashboard } from "{{url_for('static',filename='producer_dashboard.js')}}";
   import { initSearch } from "{{url_for('static',filename='search.js')}}";
   window.addEventListener("load", () => {
-    const productsUrl     = "{{ url_for('static', filename='products.json') }}";
-    const ordersUrl       = "{{ url_for('static', filename='orders.json') }}";
-    const transactionsUrl = "{{ url_for('static', filename='transactions.json') }}";
+    const productsUrl     = "/api/producer/products";
+    const ordersUrl       = "/api/producer/orders";
+    const transactionsUrl = "/api/producer/transactions";
     const username        = "{{ session.username }}";
     initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, username);
     initSearch('product-search', 'search-results');
