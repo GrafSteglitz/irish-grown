@@ -370,7 +370,7 @@ def main(page: ft.Page):
         page.go("/")
 
     dashboard_view = ft.View(
-        "/dashboard",
+        route="/dashboard",
         appbar=ft.AppBar(
             title=ft.Text("Producer Portal", color="white",
                           weight=ft.FontWeight.BOLD, size=16),
@@ -438,7 +438,7 @@ def main(page: ft.Page):
     password_field.on_submit = do_login
 
     login_view = ft.View(
-        "/",
+        route="/",
         controls=[
             ft.Container(
                 expand=True,
