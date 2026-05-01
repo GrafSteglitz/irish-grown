@@ -257,7 +257,48 @@ Join as a Producer – Irish Grown
   .banner.success { background: rgba(27,196,103,0.15); border: 1px solid rgba(27,196,103,0.4); color: #7de8ab; }
   .banner.visible { display: block; }
 
-  /* ── Step 4: complete ───────────────────────────────────────── */
+  /* ── File upload ────────────────────────────────────────────── */
+  .file-upload-area {
+    border: 1.5px dashed rgba(255,255,255,0.25);
+    border-radius: 10px;
+    padding: 22px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .file-upload-area:hover { border-color: rgba(27,196,103,0.55); background: rgba(27,196,103,0.06); }
+  .file-upload-area.has-file { border-color: rgba(27,196,103,0.55); background: rgba(27,196,103,0.08); }
+  .file-upload-area input[type="file"] { display: none; }
+  .file-upload-icon { width: 28px; height: 28px; stroke: rgba(255,255,255,0.35); stroke-width: 1.5; fill: none; margin: 0 auto 8px; display: block; }
+  .file-upload-area.has-file .file-upload-icon { stroke: #1bc467; }
+  .file-upload-hint { font-size: 0.8rem; color: rgba(255,255,255,0.4); }
+  .file-upload-area.has-file .file-upload-hint { color: #1bc467; }
+  .file-req { font-size: 0.72rem; color: rgba(255,255,255,0.3); margin-top: 4px; }
+
+  /* ── Organic toggle ──────────────────────────────────────────── */
+  .organic-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    background: rgba(255,255,255,0.06);
+    border: 1.5px solid rgba(255,255,255,0.14);
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+    user-select: none;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .organic-toggle:hover { background: rgba(255,255,255,0.1); }
+  .organic-toggle input[type="checkbox"] { display: none; }
+  .organic-toggle svg { width: 16px; height: 16px; stroke: rgba(255,255,255,0.55); stroke-width: 2; fill: none; flex-shrink: 0; }
+  .organic-toggle span { font-size: 0.9rem; color: rgba(255,255,255,0.75); }
+  .organic-toggle.checked { background: rgba(27,196,103,0.15); border-color: rgba(27,196,103,0.5); }
+  .organic-toggle.checked svg { stroke: #1bc467; }
+  .organic-toggle.checked span { color: white; }
+
+  /* ── Step 5: complete ───────────────────────────────────────── */
   .complete-panel {
     text-align: center;
     padding: 16px 0;
@@ -312,6 +353,11 @@ Join as a Producer – Irish Grown
     <div class="step-wrapper">
       <div class="step-dot" id="dot-3">3</div>
       <span class="step-label">Products</span>
+    </div>
+    <div class="step-line" id="line-3"></div>
+    <div class="step-wrapper">
+      <div class="step-dot" id="dot-4">4</div>
+      <span class="step-label">Documents</span>
     </div>
   </div>
 
@@ -433,14 +479,56 @@ Join as a Producer – Irish Grown
       <textarea id="biz-desc" placeholder="Briefly describe your farm, your methods, and what makes your produce special..."></textarea>
     </div>
 
+    <div class="field">
+      <label>Farm type</label>
+      <label class="organic-toggle" id="organic-toggle">
+        <input type="checkbox" id="is-organic">
+        <i data-lucide="leaf"></i>
+        <span>We are a certified organic farm</span>
+      </label>
+    </div>
+
     <div class="btn-row">
       <button class="btn-back" id="btn-back-3"><i data-lucide="arrow-left"></i> Back</button>
-      <button class="btn-next" id="btn-step3">Create Account <i data-lucide="check"></i></button>
+      <button class="btn-next" id="btn-step3">Continue <i data-lucide="arrow-right"></i></button>
     </div>
   </div>
 
-  <!-- Step 4: Complete -->
+  <!-- Step 4: Documents -->
   <div class="step-panel" id="step-4">
+    <h3 class="step-title">Accreditation documents</h3>
+    <p class="step-sub">These are required before your account can be approved by our team.</p>
+
+    <div class="field">
+      <label>FSAI Accreditation Certificate <span style="color:#ff8a80; font-weight:700;">*</span></label>
+      <div class="file-upload-area" id="fsai-drop" onclick="document.getElementById('fsai-cert').click()">
+        <input type="file" id="fsai-cert" accept=".pdf,application/pdf">
+        <svg class="file-upload-icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+        <p class="file-upload-hint" id="fsai-hint">Click to upload PDF</p>
+        <p class="file-req">PDF only · Max 5 MB</p>
+      </div>
+    </div>
+
+    <div id="organic-cert-section" style="display:none;">
+      <div class="field">
+        <label>Organic Certification <span style="color:#ff8a80; font-weight:700;">*</span></label>
+        <div class="file-upload-area" id="organic-drop" onclick="document.getElementById('organic-cert').click()">
+          <input type="file" id="organic-cert" accept=".pdf,application/pdf">
+          <svg class="file-upload-icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+          <p class="file-upload-hint" id="organic-hint">Click to upload PDF</p>
+          <p class="file-req">PDF only · Max 5 MB</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn-back" id="btn-back-4"><i data-lucide="arrow-left"></i> Back</button>
+      <button class="btn-next" id="btn-step4">Create Account <i data-lucide="check"></i></button>
+    </div>
+  </div>
+
+  <!-- Step 5: Complete -->
+  <div class="step-panel" id="step-5">
     <div class="complete-panel">
       <div class="complete-icon"><i data-lucide="check"></i></div>
       <h3>Welcome aboard!</h3>
@@ -456,8 +544,9 @@ Join as a Producer – Irish Grown
 <script>
 (function () {
   let currentStep = 1;
-  let accountData = {};
+  let accountData  = {};
   let businessData = {};
+  let productData  = {};
   const csrfToken = "{{ csrf_token() }}";
 
   // ── Helpers ──────────────────────────────────────────────────
@@ -467,23 +556,18 @@ Join as a Producer – Irish Grown
     el.className = `banner ${type} visible`;
   }
   function hideBanner() {
-    const el = document.getElementById('banner');
-    el.className = 'banner error';
+    document.getElementById('banner').className = 'banner error';
   }
 
   function goToStep(n) {
     document.getElementById(`step-${currentStep}`).classList.remove('active');
-    // Update dots
     const prev = document.getElementById(`dot-${currentStep}`);
     prev.classList.remove('active');
     prev.classList.add('done');
     prev.innerHTML = '<i data-lucide="check"></i>';
-
-    // Update connecting line
-    if (currentStep < 3) {
+    if (currentStep < 4) {
       document.getElementById(`line-${currentStep}`).classList.add('done');
     }
-
     currentStep = n;
     document.getElementById(`step-${n}`).classList.add('active');
     const cur = document.getElementById(`dot-${n}`);
@@ -495,18 +579,14 @@ Join as a Producer – Irish Grown
 
   function goBack(n) {
     document.getElementById(`step-${currentStep}`).classList.remove('active');
-    const cur = document.getElementById(`dot-${currentStep}`);
-    cur.classList.remove('active');
-
+    document.getElementById(`dot-${currentStep}`).classList.remove('active');
     currentStep = n;
     document.getElementById(`step-${n}`).classList.add('active');
     const prev = document.getElementById(`dot-${n}`);
     prev.classList.remove('done');
     prev.classList.add('active');
     prev.textContent = n;
-
-    // Undo line
-    if (n < 3) {
+    if (n < 4) {
       document.getElementById(`line-${n}`).classList.remove('done');
     }
     hideBanner();
@@ -541,6 +621,37 @@ Join as a Producer – Irish Grown
     });
   });
 
+  // ── Organic toggle ───────────────────────────────────────────
+  document.getElementById('organic-toggle').addEventListener('click', () => {
+    const cb = document.getElementById('is-organic');
+    cb.checked = !cb.checked;
+    document.getElementById('organic-toggle').classList.toggle('checked', cb.checked);
+  });
+
+  // ── File upload labels ───────────────────────────────────────
+  document.getElementById('fsai-cert').addEventListener('change', function () {
+    const hint = document.getElementById('fsai-hint');
+    const area = document.getElementById('fsai-drop');
+    if (this.files[0]) {
+      hint.textContent = this.files[0].name;
+      area.classList.add('has-file');
+    } else {
+      hint.textContent = 'Click to upload PDF';
+      area.classList.remove('has-file');
+    }
+  });
+  document.getElementById('organic-cert').addEventListener('change', function () {
+    const hint = document.getElementById('organic-hint');
+    const area = document.getElementById('organic-drop');
+    if (this.files[0]) {
+      hint.textContent = this.files[0].name;
+      area.classList.add('has-file');
+    } else {
+      hint.textContent = 'Click to upload PDF';
+      area.classList.remove('has-file');
+    }
+  });
+
   // ── Step 1: account ──────────────────────────────────────────
   document.getElementById('btn-step1').addEventListener('click', async () => {
     const username = document.getElementById('username').value.trim();
@@ -556,7 +667,7 @@ Join as a Producer – Irish Grown
     btn.disabled = true;
 
     try {
-      const res = await fetch('/api/auth/producer/onboarding/account', {
+      const res  = await fetch('/api/auth/producer/onboarding/account', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
         body: JSON.stringify({ username, password })
@@ -600,40 +711,67 @@ Join as a Producer – Irish Grown
   // ── Step 3: products ─────────────────────────────────────────
   document.getElementById('btn-back-3').addEventListener('click', () => goBack(2));
 
-  document.getElementById('btn-step3').addEventListener('click', async () => {
+  document.getElementById('btn-step3').addEventListener('click', () => {
     const categories = [...document.querySelectorAll('.category-chip input:checked')]
                          .map(cb => cb.value);
     const description = document.getElementById('biz-desc').value.trim();
+    const isOrganic   = document.getElementById('is-organic').checked;
 
     if (categories.length === 0) return showBanner('Please select at least one product category.');
 
-    const btn = document.getElementById('btn-step3');
+    productData = { categories, description, isOrganic };
+    document.getElementById('organic-cert-section').style.display = isOrganic ? 'block' : 'none';
+    goToStep(4);
+  });
+
+  // ── Step 4: documents ────────────────────────────────────────
+  document.getElementById('btn-back-4').addEventListener('click', () => goBack(3));
+
+  document.getElementById('btn-step4').addEventListener('click', async () => {
+    const fsaiFile    = document.getElementById('fsai-cert').files[0];
+    const organicFile = document.getElementById('organic-cert').files[0];
+
+    if (!fsaiFile) return showBanner('Please upload your FSAI accreditation certificate.');
+    if (productData.isOrganic && !organicFile) return showBanner('Please upload your organic certification.');
+
+    const btn = document.getElementById('btn-step4');
     btn.textContent = 'Creating account…';
     btn.disabled = true;
 
     try {
+      const fd = new FormData();
+      fd.append('username',    accountData.username);
+      fd.append('password',    accountData.password);
+      fd.append('name',        businessData.name);
+      fd.append('address',     businessData.address);
+      fd.append('eircode',     businessData.eircode);
+      fd.append('county',      businessData.county);
+      fd.append('phone',       businessData.phone);
+      fd.append('categories',  JSON.stringify(productData.categories));
+      fd.append('description', productData.description);
+      fd.append('is_organic',  productData.isOrganic ? '1' : '0');
+      fd.append('fsai_cert',   fsaiFile);
+      if (productData.isOrganic && organicFile) fd.append('organic_cert', organicFile);
+
       const res = await fetch('/api/auth/producer/onboarding/complete', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-        body: JSON.stringify({ ...accountData, ...businessData, categories, description })
+        headers: { 'X-CSRFToken': csrfToken },
+        body: fd
       });
 
       let data;
-      try {
-        data = await res.json();
-      } catch (_) {
-        // Server returned a non-JSON response (e.g. a 500 HTML error page)
-        showBanner(`Server error (${res.status}) — your details are safe. Please try again.`, 'error');
+      try { data = await res.json(); }
+      catch (_) {
+        showBanner(`Server error (${res.status}) — your details are safe. Please try again.`);
         return;
       }
 
       if (!res.ok || data.status === 'error') {
         showBanner(data.message || 'Something went wrong. Please try again.');
       } else {
-        goToStep(4);
+        goToStep(5);
       }
     } catch (e) {
-      // Genuine network failure (offline, timeout, etc.)
       showBanner('Could not reach the server. Check your connection and try again.');
     } finally {
       btn.innerHTML = 'Create Account <i data-lucide="check"></i>';
