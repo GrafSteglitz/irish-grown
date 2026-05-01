@@ -55,7 +55,7 @@ def main(page: ft.Page):
     def empty_state(msg: str) -> ft.Container:
         return ft.Container(
             content=ft.Text(msg, color=MUTED, size=14, text_align=ft.TextAlign.CENTER),
-            alignment=ft.alignment.center,
+            alignment=ft.Alignment.CENTER,
             padding=48,
         )
 
@@ -379,7 +379,7 @@ def main(page: ft.Page):
             actions=[
                 ft.Container(content=loading_ring,
                              padding=ft.padding.only(right=4),
-                             alignment=ft.alignment.center),
+                             alignment=ft.Alignment.CENTER),
                 ft.IconButton(ft.Icons.REFRESH_OUTLINED, icon_color=ACCENT,
                               tooltip="Refresh", on_click=refresh),
                 ft.IconButton(ft.Icons.LOGOUT, icon_color=MUTED,
