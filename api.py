@@ -1175,7 +1175,7 @@ def get_producer_products():
 def get_producer_orders():
     username = session["username"]
     rows = db_fetchall(
-        """SELECT DISTINCT o.id::TEXT AS id,
+        """SELECT o.id::TEXT AS id,
                   COALESCE(c.username, o.delivery_email, 'guest') AS customer,
                   o.placed_at::TEXT AS date,
                   o.total::FLOAT AS total,
@@ -1185,6 +1185,7 @@ def get_producer_orders():
            JOIN producers pr ON pr.id = oi.producer_id
            LEFT JOIN customers c ON c.id = o.customer_id
            WHERE pr.username = %s
+           GROUP BY o.id, o.placed_at, o.total, o.status, c.username, o.delivery_email
            ORDER BY o.placed_at DESC""",
         (username,)
     )
@@ -1196,11 +1197,10 @@ def get_producer_orders():
 def get_producer_transactions():
     username = session["username"]
     rows = db_fetchall(
-        """SELECT DISTINCT
-                  'TXN-' || UPPER(SUBSTRING(o.id::TEXT, 1, 8)) AS id,
+        """SELECT 'TXN-' || UPPER(SUBSTRING(o.id::TEXT, 1, 8)) AS id,
                   o.placed_at::TEXT AS date,
                   'Sale' AS type,
-                  '€' || ROUND(o.total::NUMERIC, 2) AS amount,
+                  ROUND(o.total::NUMERIC, 2)::FLOAT AS amount,
                   CASE o.status
                       WHEN 'delivered' THEN 'Completed'
                       WHEN 'cancelled' THEN 'Cancelled'
@@ -1211,9 +1211,12 @@ def get_producer_transactions():
            JOIN order_items oi ON oi.order_id = o.id
            JOIN producers pr ON pr.id = oi.producer_id
            WHERE pr.username = %s
+           GROUP BY o.id, o.placed_at, o.total, o.status
            ORDER BY o.placed_at DESC""",
         (username,)
     )
+    for row in rows:
+        row["amount"] = f"€{row['amount']:.2f}"
     return jsonify(rows)
 
 
