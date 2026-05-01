@@ -88,9 +88,9 @@ def main(page: ft.Page):
     stats_row = ft.Container(
         content=ft.Row(
             [
-                _stat_card(stat_products, "PRODUCTS",    ft.icons.INVENTORY_2_OUTLINED),
-                _stat_card(stat_orders,   "ORDERS",      ft.icons.SHOPPING_CART_OUTLINED),
-                _stat_card(stat_revenue,  "REVENUE",     ft.icons.EURO_OUTLINED),
+                _stat_card(stat_products, "PRODUCTS",    ft.Icons.CATEGORY_OUTLINED),
+                _stat_card(stat_orders,   "ORDERS",      ft.Icons.SHOPPING_CART_OUTLINED),
+                _stat_card(stat_revenue,  "REVENUE",     ft.Icons.ATTACH_MONEY),
             ],
             spacing=8,
         ),
@@ -189,7 +189,7 @@ def main(page: ft.Page):
                             ft.Text(str(stock), size=20, weight=ft.FontWeight.W_800,
                                     color=stock_colour(stock)),
                             ft.IconButton(
-                                ft.icons.EDIT_OUTLINED,
+                                ft.Icons.EDIT_OUTLINED,
                                 icon_color=ACCENT,
                                 icon_size=20,
                                 tooltip="Update stock",
@@ -344,18 +344,18 @@ def main(page: ft.Page):
         on_change=lambda e: switch_tab(e.control.selected_index),
         destinations=[
             ft.NavigationBarDestination(
-                icon=ft.icons.INVENTORY_2_OUTLINED,
-                selected_icon=ft.icons.INVENTORY_2,
+                icon=ft.Icons.CATEGORY_OUTLINED,
+                selected_icon=ft.Icons.CATEGORY,
                 label="Products",
             ),
             ft.NavigationBarDestination(
-                icon=ft.icons.SHOPPING_CART_OUTLINED,
-                selected_icon=ft.icons.SHOPPING_CART,
+                icon=ft.Icons.SHOPPING_CART_OUTLINED,
+                selected_icon=ft.Icons.SHOPPING_CART,
                 label="Orders",
             ),
             ft.NavigationBarDestination(
-                icon=ft.icons.RECEIPT_LONG_OUTLINED,
-                selected_icon=ft.icons.RECEIPT_LONG,
+                icon=ft.Icons.RECEIPT_OUTLINED,
+                selected_icon=ft.Icons.RECEIPT_LONG,
                 label="Transactions",
             ),
         ],
@@ -380,9 +380,9 @@ def main(page: ft.Page):
                 ft.Container(content=loading_ring,
                              padding=ft.padding.only(right=4),
                              alignment=ft.alignment.center),
-                ft.IconButton(ft.icons.REFRESH_OUTLINED, icon_color=ACCENT,
+                ft.IconButton(ft.Icons.REFRESH_OUTLINED, icon_color=ACCENT,
                               tooltip="Refresh", on_click=refresh),
-                ft.IconButton(ft.icons.LOGOUT, icon_color=MUTED,
+                ft.IconButton(ft.Icons.LOGOUT, icon_color=MUTED,
                               tooltip="Sign out", on_click=do_logout),
             ],
         ),
@@ -403,7 +403,7 @@ def main(page: ft.Page):
         focused_border_color=ACCENT,
         color="white",
         label_style=ft.TextStyle(color=MUTED),
-        prefix_icon=ft.icons.PERSON_OUTLINE,
+        prefix_icon=ft.Icons.PERSON_OUTLINE,
         bgcolor=CARD,
         border_radius=10,
     )
@@ -415,7 +415,7 @@ def main(page: ft.Page):
         focused_border_color=ACCENT,
         color="white",
         label_style=ft.TextStyle(color=MUTED),
-        prefix_icon=ft.icons.LOCK_OUTLINE,
+        prefix_icon=ft.Icons.LOCK_OUTLINE,
         bgcolor=CARD,
         border_radius=10,
     )
@@ -450,7 +450,7 @@ def main(page: ft.Page):
                         ft.Row(
                             [
                                 ft.Container(
-                                    content=ft.Icon(ft.icons.GRASS,
+                                    content=ft.Icon(ft.Icons.GRASS,
                                                     color=ACCENT, size=36),
                                     bgcolor=ACCENT + "22",
                                     border_radius=18,
@@ -476,7 +476,7 @@ def main(page: ft.Page):
                                 ft.ElevatedButton(
                                     content=ft.Row(
                                         [
-                                            ft.Icon(ft.icons.LOGIN, size=18),
+                                            ft.Icon(ft.Icons.LOGIN, size=18),
                                             ft.Text("Sign In",
                                                     weight=ft.FontWeight.BOLD),
                                         ],
