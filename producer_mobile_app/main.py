@@ -364,33 +364,46 @@ def main(page: ft.Page):
 
     tab_body.content = products_list  # default tab
 
+    # ── App bar (created once, visibility toggled) ────────────────────────────
+
+    def do_logout(e=None):
+        api.logout()
+        show_login()
+
+    dashboard_appbar = ft.AppBar(
+        title=ft.Text("Producer Portal", color="white",
+                      weight=ft.FontWeight.BOLD, size=16),
+        bgcolor=CARD,
+        center_title=False,
+        visible=False,
+        actions=[
+            ft.Container(content=loading_ring,
+                         padding=ft.Padding.only(right=4),
+                         alignment=ft.Alignment.CENTER),
+            ft.IconButton(ft.Icons.REFRESH_OUTLINED, icon_color=ACCENT,
+                          tooltip="Refresh", on_click=refresh),
+            ft.IconButton(ft.Icons.LOGOUT, icon_color=MUTED,
+                          tooltip="Sign out", on_click=do_logout),
+        ],
+    )
+    nav_bar.visible = False
+
+    page.appbar          = dashboard_appbar
+    page.navigation_bar  = nav_bar
+
     # ── Screen switcher ───────────────────────────────────────────────────────
 
     def show_dashboard():
-        page.appbar = ft.AppBar(
-            title=ft.Text("Producer Portal", color="white",
-                          weight=ft.FontWeight.BOLD, size=16),
-            bgcolor=CARD,
-            center_title=False,
-            actions=[
-                ft.Container(content=loading_ring,
-                             padding=ft.Padding.only(right=4),
-                             alignment=ft.Alignment.CENTER),
-                ft.IconButton(ft.Icons.REFRESH_OUTLINED, icon_color=ACCENT,
-                              tooltip="Refresh", on_click=refresh),
-                ft.IconButton(ft.Icons.LOGOUT, icon_color=MUTED,
-                              tooltip="Sign out", on_click=do_logout),
-            ],
-        )
-        page.navigation_bar = nav_bar
+        dashboard_appbar.visible = True
+        nav_bar.visible          = True
         page.controls.clear()
         page.controls.append(stats_row)
         page.controls.append(tab_body)
         page.update()
 
     def show_login():
-        page.appbar = None
-        page.navigation_bar = None
+        dashboard_appbar.visible = False
+        nav_bar.visible          = False
         page.controls.clear()
         page.controls.append(login_container)
         page.update()
@@ -420,10 +433,6 @@ def main(page: ft.Page):
         border_radius=10,
     )
     login_error = ft.Text("", color=ERR, size=13, text_align=ft.TextAlign.CENTER)
-
-    def do_logout(e=None):
-        api.logout()
-        show_login()
 
     def do_login(e):
         login_error.value = ""
