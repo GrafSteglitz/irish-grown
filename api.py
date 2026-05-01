@@ -55,6 +55,7 @@ Admin
 
 import os
 import re
+import uuid
 from datetime import datetime, date
 from functools import wraps
 
@@ -77,6 +78,7 @@ ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
 ALLOWED_MIMES      = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 MAX_UPLOAD_BYTES   = 5 * 1024 * 1024
 UPLOAD_FOLDER      = "static"
+PDF_UPLOAD_FOLDER  = os.path.join("static", "producer_docs")
 
 # EU 14 mandatory declarable allergens
 _VALID_ALLERGENS = {
@@ -282,29 +284,64 @@ def producer_onboarding_account():
     return jsonify({"status": "success"})
 
 
+def _save_pdf(file_obj):
+    """Save a PDF upload to PDF_UPLOAD_FOLDER and return the relative path."""
+    os.makedirs(PDF_UPLOAD_FOLDER, exist_ok=True)
+    filename = f"{uuid.uuid4().hex}.pdf"
+    path = os.path.join(PDF_UPLOAD_FOLDER, filename)
+    file_obj.save(path)
+    return path
+
+
+def _validate_pdf(file_obj, field_name):
+    """Return (file_obj, None) on success or (None, error_message) on failure."""
+    if not file_obj or file_obj.filename == "":
+        return None, f"{field_name} is required."
+    if not file_obj.filename.lower().endswith(".pdf"):
+        return None, f"{field_name} must be a PDF file."
+    file_obj.seek(0, 2)
+    size = file_obj.tell()
+    file_obj.seek(0)
+    if size > MAX_UPLOAD_BYTES:
+        return None, f"{field_name} must be under 5 MB."
+    return file_obj, None
+
+
 @api.route("/auth/producer/onboarding/complete", methods=["POST"])
 @limiter.limit("10 per minute")
 def producer_onboarding_complete():
+    fsai_path    = None
+    organic_path = None
     try:
-        data = request.get_json(force=True, silent=True)
-        if not data:
+        # Test-mode shortcut (JSON, no file uploads)
+        if request.is_json:
+            data     = request.get_json(force=True, silent=True) or {}
+            username = data.get("username", "").strip()
+            password = data.get("password", "")
+            if username == _TEST_PRODUCER_USERNAME and password == _TEST_PRODUCER_PASSWORD:
+                session["user_type"] = "producer"
+                session["username"]  = _TEST_PRODUCER_USERNAME
+                session["logged_in"] = True
+                return jsonify({"status": "success", "redirect": "/producer_dashboard"})
             return jsonify({"status": "error", "message": "No data received"}), 400
 
-        username    = data.get("username",    "").strip()
-        password    = data.get("password",    "")
-        biz_name    = data.get("name",        "").strip()
-        address     = data.get("address",     "").strip()
-        eircode     = data.get("eircode",     "").strip().upper()
-        county      = data.get("county",      "").strip()
-        phone       = data.get("phone",       "").strip()
-        categories  = data.get("categories",  [])
-        description = data.get("description", "").strip()
+        # Real submission — multipart/form-data
+        f          = request.form
+        username    = f.get("username",    "").strip()
+        password    = f.get("password",    "")
+        biz_name    = f.get("name",        "").strip()
+        address     = f.get("address",     "").strip()
+        eircode     = f.get("eircode",     "").strip().upper()
+        county      = f.get("county",      "").strip()
+        phone       = f.get("phone",       "").strip()
+        description = f.get("description", "").strip()
+        is_organic  = f.get("is_organic",  "0") == "1"
 
-        if username == _TEST_PRODUCER_USERNAME and password == _TEST_PRODUCER_PASSWORD:
-            session["user_type"] = "producer"
-            session["username"]  = _TEST_PRODUCER_USERNAME
-            session["logged_in"] = True
-            return jsonify({"status": "success", "redirect": "/producer_dashboard"})
+        import json as _json
+        try:
+            categories = _json.loads(f.get("categories", "[]"))
+        except ValueError:
+            categories = []
 
         if not all([username, password, biz_name, address, eircode, county, phone]):
             return jsonify({"status": "error", "message": "Missing required fields"})
@@ -321,19 +358,34 @@ def producer_onboarding_complete():
         if not re.match(r"^[\d\s\+\-\(\)]{7,20}$", phone):
             return jsonify({"status": "error", "message": "Invalid telephone number"})
 
+        fsai_file, err = _validate_pdf(request.files.get("fsai_cert"), "FSAI accreditation certificate")
+        if err:
+            return jsonify({"status": "error", "message": err})
+
+        if is_organic:
+            org_file, err = _validate_pdf(request.files.get("organic_cert"), "Organic certification")
+            if err:
+                return jsonify({"status": "error", "message": err})
+
         with get_db() as conn:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 cur.execute("SELECT 1 FROM producers WHERE username = %s", (username,))
                 if cur.fetchone():
                     return jsonify({"status": "error", "message": "Username already taken"})
 
+                # Save PDFs only after all validation passes
+                fsai_path = _save_pdf(fsai_file)
+                if is_organic:
+                    organic_path = _save_pdf(org_file)
+
                 cur.execute(
                     """INSERT INTO producers
-                       (username, business_name, address, eircode, county, telephone, description, password_hash)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                       (username, business_name, address, eircode, county, telephone,
+                        description, password_hash, is_organic, fsai_cert_path, organic_cert_path)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                        RETURNING id""",
                     (username, biz_name, address, eircode, county, phone, description,
-                     generate_password_hash(password))
+                     generate_password_hash(password), is_organic, fsai_path, organic_path)
                 )
                 producer_id = cur.fetchone()["id"]
 
@@ -354,6 +406,10 @@ def producer_onboarding_complete():
         return jsonify({"status": "success", "redirect": "/producer_dashboard"})
 
     except Exception as e:
+        # Clean up any PDFs already written if the DB insert failed
+        for p in (fsai_path, organic_path):
+            if p and os.path.exists(p):
+                os.remove(p)
         print(f"[producer_onboarding_complete] Error: {e}")
         return jsonify({
             "status": "error",
