@@ -81,6 +81,8 @@ def test_mode_gate():
     if request.path.startswith("/static/"):
         return
     if not session.get("test_authenticated"):
+        if request.path.startswith("/api/"):
+            return jsonify({"status": "error", "message": "Site is in test mode"}), 503
         return redirect(url_for("test_login", next=request.path))
 
 @app.route("/test-login", methods=["GET", "POST"])
