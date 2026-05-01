@@ -987,7 +987,31 @@ def account_me():
     )
     if not customer:
         return jsonify({}), 404
-    return jsonify(customer)
+
+    orders = db_fetchall(
+        """SELECT o.id::TEXT AS id,
+                  TO_CHAR(o.placed_at AT TIME ZONE 'UTC', 'DD Mon YYYY') AS date,
+                  o.total::FLOAT AS total,
+                  o.status::TEXT AS status,
+                  COALESCE(
+                      json_agg(json_build_object(
+                          'name', oi.product_name,
+                          'qty',  oi.quantity,
+                          'price', oi.unit_price::FLOAT
+                      )) FILTER (WHERE oi.id IS NOT NULL),
+                      '[]'::json
+                  ) AS items
+           FROM orders o
+           LEFT JOIN order_items oi ON oi.order_id = o.id
+           WHERE o.customer_id = (SELECT id FROM customers WHERE username = %s)
+           GROUP BY o.id, o.placed_at, o.total, o.status
+           ORDER BY o.placed_at DESC""",
+        (username,)
+    )
+
+    result = dict(customer)
+    result["orders"] = orders
+    return jsonify(result)
 
 # ── Producer settings ─────────────────────────────────────────────────────────
 
