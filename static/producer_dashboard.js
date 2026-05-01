@@ -100,71 +100,65 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
             </td>
             <td>
                 <div style="display:flex;flex-direction:column;gap:5px;">${checksHtml}</div>
-                <div class="delivery-save-msg" data-product-id="${p.id}" style="font-size:0.72rem;min-height:14px;margin-top:4px;"></div>
+                <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+                    <button class="save-product-btn refresh-btn" data-product-id="${p.id}"
+                            style="margin:0;padding:6px 14px;font-size:0.78rem;border-radius:8px;">
+                        <i data-lucide="save"></i> Save
+                    </button>
+                    <span class="product-save-msg" data-product-id="${p.id}"
+                          style="font-size:0.72rem;min-height:14px;"></span>
+                </div>
             </td>
         </tr>`;
     };
 
     function attachStockUpdateListeners() {
-        // Delivery method checkboxes — save on change with short debounce per product
-        const deliveryTimers = {};
-        document.querySelectorAll('.delivery-check').forEach(checkbox => {
-            checkbox.addEventListener('change', () => {
-                const pid = checkbox.dataset.productId;
-                clearTimeout(deliveryTimers[pid]);
-                deliveryTimers[pid] = setTimeout(async () => {
-                    const methods = [...document.querySelectorAll(`.delivery-check[data-product-id="${pid}"]:checked`)]
-                        .map(c => c.dataset.method);
-                    const msgEl = document.querySelector(`.delivery-save-msg[data-product-id="${pid}"]`);
-                    try {
-                        const csrf = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
-                        const res = await fetch('/api/producer/product-delivery', {
+        document.querySelectorAll('.save-product-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const pid        = btn.dataset.productId;
+                const msgEl      = document.querySelector(`.product-save-msg[data-product-id="${pid}"]`);
+                const stockInput = document.querySelector(`.stock-input[data-id="${pid}"]`);
+                const methods    = [...document.querySelectorAll(`.delivery-check[data-product-id="${pid}"]:checked`)]
+                    .map(c => c.dataset.method);
+                const newStock   = stockInput?.value ?? '0';
+
+                btn.disabled = true;
+                try {
+                    const csrf = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
+                    const [stockRes, deliveryRes] = await Promise.all([
+                        fetch('/api/products/update-stock', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                            body: JSON.stringify({ id: pid, stock: newStock }),
+                        }),
+                        fetch('/api/producer/product-delivery', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
                             body: JSON.stringify({ product_id: pid, delivery_methods: methods }),
-                        });
-                        const data = await res.json();
-                        if (msgEl) {
-                            msgEl.textContent = data.status === 'success' ? '✓ Saved' : '✗ Error';
-                            msgEl.style.color  = data.status === 'success' ? '#4cd98a' : '#ff8080';
-                            setTimeout(() => { if (msgEl) msgEl.textContent = ''; }, 2500);
+                        }),
+                    ]);
+                    const deliveryData = await deliveryRes.json();
+                    const ok = stockRes.ok && deliveryData.status === 'success';
+                    if (msgEl) {
+                        msgEl.textContent = ok ? '✓ Saved' : '✗ Error';
+                        msgEl.style.color  = ok ? '#4cd98a' : '#ff8080';
+                        setTimeout(() => { if (msgEl) msgEl.textContent = ''; }, 2500);
+                    }
+                    if (ok && stockInput) {
+                        const indicator = stockInput.nextElementSibling;
+                        if (indicator?.classList.contains('stock-indicator')) {
+                            indicator.outerHTML = stockIndicator(parseInt(newStock));
                         }
-                    } catch { if (msgEl) { msgEl.textContent = '✗ Error'; msgEl.style.color = '#ff8080'; } }
-                }, 600);
+                    }
+                } catch {
+                    if (msgEl) { msgEl.textContent = '✗ Error'; msgEl.style.color = '#ff8080'; }
+                } finally {
+                    btn.disabled = false;
+                }
             });
         });
 
-        document.querySelectorAll('.stock-input').forEach(input => {
-            input.onblur = async () => {
-                const productId = input.dataset.id;
-                const newStock = input.value;
-
-                try {
-                    const response = await fetch('/api/products/update-stock', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content ?? ''
-                        },
-                        body: JSON.stringify({ id: productId, stock: newStock })
-                    });
-
-                    if (!response.ok) {
-                        const err = await response.json();
-                        alert("Failed to update stock: " + err.message);
-                        refreshProducts();
-                    } else {
-                        // Update indicator in-place without a full refresh
-                        const indicator = input.nextElementSibling;
-                        if (indicator) indicator.outerHTML = stockIndicator(parseInt(newStock));
-                    }
-                } catch (error) {
-                    console.error("Error updating stock:", error);
-                    alert("An error occurred while updating stock.");
-                    refreshProducts();
-                }
-            };
-        });
+        lucide.createIcons();
     }
 
     const refreshProducts = () => fetchAndPopulate(
