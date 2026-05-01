@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 
 # Change to your server address.  No trailing slash.
-BASE_URL = "http://localhost:5000"
+BASE_URL = "https://irishgrown.ie"
 
 _COOKIE_FILE = Path.home() / ".irish_grown_producer_session.json"
 
