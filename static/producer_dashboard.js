@@ -182,9 +182,12 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
     const closeBtn = document.querySelector(".close-modal");
     const form    = document.getElementById("add-product-form");
 
-    if (openBtn && modal) openBtn.onclick = () => modal.style.display = "block";
-    if (closeBtn && modal) closeBtn.onclick = () => modal.style.display = "none";
-    window.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = "none"; });
+    function openModal()  { if (modal) { modal.style.display = "flex"; document.body.style.overflow = "hidden"; } }
+    function closeModal() { if (modal) { modal.style.display = "none"; document.body.style.overflow = ""; } }
+
+    if (openBtn) openBtn.onclick = openModal;
+    if (closeBtn) closeBtn.onclick = closeModal;
+    window.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
 
     if (form) {
         form.onsubmit = async (e) => {
@@ -202,7 +205,7 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
                 const result = await response.json();
                 if (response.ok) {
                     alert(result.message);
-                    modal.style.display = "none";
+                    closeModal();
                     form.reset();
                     refreshProducts();
                 } else {
