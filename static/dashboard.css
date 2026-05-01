@@ -106,21 +106,25 @@
 	.modal {
 		display: none;
 		position: fixed;
+		inset: 0;
 		z-index: 1000;
-		left: 0;
-		top: 0;
-		width: 100%;
-		height: 100%;
-		overflow-y: auto;
 		background-color: rgba(0,0,0,0.5);
+		/* centred via flexbox — JS opens with display:flex */
+		align-items: center;
+		justify-content: center;
+		padding: 1rem;
+		box-sizing: border-box;
 	}
 	.modal-content {
 		background-color: #fefefe;
 		color: #333;
-		margin: 2% auto;
+		margin: 0;
 		padding: 20px;
 		border: 1px solid #888;
 		width: 400px;
+		max-width: calc(100% - 2rem);
+		max-height: calc(100vh - 2rem);
+		overflow-y: auto;
 		border-radius: 8px;
 		box-shadow: 0 4px 8px rgba(0,0,0,0.2);
 	}
