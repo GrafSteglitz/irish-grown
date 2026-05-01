@@ -4,9 +4,9 @@ export function init(){
 	const textInputs = document.querySelectorAll('input.disappearing');
 	textInputs.forEach(input => {
 		registerSearchBar(input.id);
-		document.querySelector(`#${input.id}`).addEventListener("click", (event =>{
+		document.querySelector(`#${input.id}`).addEventListener("click", () => {
 			clearSearchBar(input.id);
-		}));
+		});
 		
 	});
 
@@ -44,6 +44,8 @@ export function clearSearchBar(id){
 }
 
 function restoreSearchBar(id){
+	const el = document.querySelector(`#${id}`);
+	if (!el) return;
 	const output = sessionStorage.getItem(`${id}`);
-	document.querySelector(`#${id}`).value = output;
+	el.value = output;
 }
