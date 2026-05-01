@@ -42,9 +42,9 @@ def main(page: ft.Page):
         return ft.Container(
             content=ft.Text(status or "—", size=11, color=fg, weight=ft.FontWeight.BOLD),
             bgcolor=bg,
-            border=ft.border.all(1, fg + "55"),
+            border=ft.Border.all(1, fg + "55"),
             border_radius=10,
-            padding=ft.padding.symmetric(horizontal=10, vertical=3),
+            padding=ft.Padding.symmetric(horizontal=10, vertical=3),
         )
 
     def stock_colour(n: int) -> str:
@@ -79,7 +79,7 @@ def main(page: ft.Page):
                 tight=True,
             ),
             bgcolor=CARD,
-            border=ft.border.all(1, BORDER),
+            border=ft.Border.all(1, BORDER),
             border_radius=14,
             padding=12,
             expand=True,
@@ -94,7 +94,7 @@ def main(page: ft.Page):
             ],
             spacing=8,
         ),
-        padding=ft.padding.symmetric(horizontal=16, vertical=10),
+        padding=ft.Padding.symmetric(horizontal=16, vertical=10),
     )
 
     # ── Stock-update dialog ───────────────────────────────────────────────────
@@ -132,7 +132,7 @@ def main(page: ft.Page):
         content=ft.Container(
             content=ft.Column([stock_field], tight=True),
             bgcolor=CARD,
-            padding=ft.padding.only(top=8),
+            padding=ft.Padding.only(top=8),
             border_radius=12,
             width=280,
         ),
@@ -141,16 +141,17 @@ def main(page: ft.Page):
         actions=[
             ft.TextButton("Cancel", on_click=_close_dlg,
                           style=ft.ButtonStyle(color=MUTED)),
-            ft.ElevatedButton("Save", on_click=_save_stock,
-                              bgcolor=ACCENT, color=BG),
+            ft.Button("Save", on_click=_save_stock,
+                      style=ft.ButtonStyle(bgcolor=ACCENT, color=BG)),
         ],
         actions_alignment=ft.MainAxisAlignment.END,
     )
 
     def _open_stock_dlg(product_id: str, current_stock: int):
-        _editing_id[0]   = product_id
+        _editing_id[0]    = product_id
         stock_field.value = str(current_stock)
-        page.dialog       = stock_dlg
+        page.overlay.clear()
+        page.overlay.append(stock_dlg)
         stock_dlg.open    = True
         page.update()
 
@@ -158,7 +159,7 @@ def main(page: ft.Page):
 
     products_list = ft.ListView(
         expand=True, spacing=8,
-        padding=ft.padding.symmetric(horizontal=16, vertical=8),
+        padding=ft.Padding.symmetric(horizontal=16, vertical=8),
     )
 
     def build_products():
@@ -199,9 +200,9 @@ def main(page: ft.Page):
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                     bgcolor=CARD,
-                    border=ft.border.all(1, BORDER),
+                    border=ft.Border.all(1, BORDER),
                     border_radius=12,
-                    padding=ft.padding.symmetric(horizontal=16, vertical=12),
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=12),
                 )
             )
 
@@ -209,7 +210,7 @@ def main(page: ft.Page):
 
     orders_list = ft.ListView(
         expand=True, spacing=8,
-        padding=ft.padding.symmetric(horizontal=16, vertical=8),
+        padding=ft.Padding.symmetric(horizontal=16, vertical=8),
     )
 
     def build_orders():
@@ -246,9 +247,9 @@ def main(page: ft.Page):
                         spacing=6, tight=True,
                     ),
                     bgcolor=CARD,
-                    border=ft.border.all(1, BORDER),
+                    border=ft.Border.all(1, BORDER),
                     border_radius=12,
-                    padding=ft.padding.symmetric(horizontal=16, vertical=12),
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=12),
                 )
             )
 
@@ -256,7 +257,7 @@ def main(page: ft.Page):
 
     transactions_list = ft.ListView(
         expand=True, spacing=8,
-        padding=ft.padding.symmetric(horizontal=16, vertical=8),
+        padding=ft.Padding.symmetric(horizontal=16, vertical=8),
     )
 
     def build_transactions():
@@ -292,9 +293,9 @@ def main(page: ft.Page):
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                     bgcolor=CARD,
-                    border=ft.border.all(1, BORDER),
+                    border=ft.Border.all(1, BORDER),
                     border_radius=12,
-                    padding=ft.padding.symmetric(horizontal=16, vertical=12),
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=12),
                 )
             )
 
@@ -363,37 +364,36 @@ def main(page: ft.Page):
 
     tab_body.content = products_list  # default tab
 
-    # ── Dashboard view ────────────────────────────────────────────────────────
+    # ── Screen switcher ───────────────────────────────────────────────────────
 
-    def do_logout(e):
-        api.logout()
-        page.go("/")
-
-    dashboard_view = ft.View(
-        route="/dashboard",
-        appbar=ft.AppBar(
+    def show_dashboard():
+        page.appbar = ft.AppBar(
             title=ft.Text("Producer Portal", color="white",
                           weight=ft.FontWeight.BOLD, size=16),
             bgcolor=CARD,
             center_title=False,
             actions=[
                 ft.Container(content=loading_ring,
-                             padding=ft.padding.only(right=4),
+                             padding=ft.Padding.only(right=4),
                              alignment=ft.Alignment.CENTER),
                 ft.IconButton(ft.Icons.REFRESH_OUTLINED, icon_color=ACCENT,
                               tooltip="Refresh", on_click=refresh),
                 ft.IconButton(ft.Icons.LOGOUT, icon_color=MUTED,
                               tooltip="Sign out", on_click=do_logout),
             ],
-        ),
-        controls=[
-            stats_row,
-            tab_body,
-        ],
-        navigation_bar=nav_bar,
-        bgcolor=BG,
-        padding=0,
-    )
+        )
+        page.navigation_bar = nav_bar
+        page.controls.clear()
+        page.controls.append(stats_row)
+        page.controls.append(tab_body)
+        page.update()
+
+    def show_login():
+        page.appbar = None
+        page.navigation_bar = None
+        page.controls.clear()
+        page.controls.append(login_container)
+        page.update()
 
     # ── Login view ────────────────────────────────────────────────────────────
 
@@ -421,6 +421,10 @@ def main(page: ft.Page):
     )
     login_error = ft.Text("", color=ERR, size=13, text_align=ft.TextAlign.CENTER)
 
+    def do_logout(e=None):
+        api.logout()
+        show_login()
+
     def do_login(e):
         login_error.value = ""
         if not username_field.value or not password_field.value:
@@ -429,7 +433,7 @@ def main(page: ft.Page):
             return
         result = api.login(username_field.value.strip(), password_field.value)
         if result.get("status") == "success":
-            page.go("/dashboard")
+            show_dashboard()
             refresh()
         else:
             login_error.value = result.get("message", "Login failed. Please try again.")
@@ -437,98 +441,72 @@ def main(page: ft.Page):
 
     password_field.on_submit = do_login
 
-    login_view = ft.View(
-        route="/",
-        controls=[
-            ft.Container(
-                expand=True,
-                padding=ft.padding.symmetric(horizontal=28),
-                content=ft.Column(
+    login_container = ft.Container(
+        expand=True,
+        padding=ft.Padding.symmetric(horizontal=28),
+        content=ft.Column(
+            [
+                ft.Container(height=60),
+                ft.Row(
                     [
-                        ft.Container(height=60),
-                        # Logo
-                        ft.Row(
-                            [
-                                ft.Container(
-                                    content=ft.Icon(ft.Icons.GRASS,
-                                                    color=ACCENT, size=36),
-                                    bgcolor=ACCENT + "22",
-                                    border_radius=18,
-                                    padding=14,
-                                )
-                            ],
-                            alignment=ft.MainAxisAlignment.CENTER,
-                        ),
-                        ft.Container(height=20),
-                        ft.Text("Irish Grown", size=30, weight=ft.FontWeight.W_800,
-                                color="white", text_align=ft.TextAlign.CENTER),
-                        ft.Text("Producer Portal", size=14, color=MUTED,
-                                text_align=ft.TextAlign.CENTER),
-                        ft.Container(height=36),
-                        username_field,
-                        ft.Container(height=10),
-                        password_field,
-                        ft.Container(height=6),
-                        login_error,
-                        ft.Container(height=18),
-                        ft.Row(
-                            [
-                                ft.ElevatedButton(
-                                    content=ft.Row(
-                                        [
-                                            ft.Icon(ft.Icons.LOGIN, size=18),
-                                            ft.Text("Sign In",
-                                                    weight=ft.FontWeight.BOLD),
-                                        ],
-                                        alignment=ft.MainAxisAlignment.CENTER,
-                                        spacing=8,
-                                        tight=True,
-                                    ),
-                                    on_click=do_login,
-                                    bgcolor=ACCENT,
-                                    color=BG,
-                                    style=ft.ButtonStyle(
-                                        shape=ft.RoundedRectangleBorder(radius=10),
-                                    ),
-                                    height=50,
-                                    expand=True,
-                                )
-                            ],
-                        ),
+                        ft.Container(
+                            content=ft.Icon(ft.Icons.GRASS, color=ACCENT, size=36),
+                            bgcolor=ACCENT + "22",
+                            border_radius=18,
+                            padding=14,
+                        )
                     ],
-                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                    spacing=0,
+                    alignment=ft.MainAxisAlignment.CENTER,
                 ),
-            )
-        ],
-        bgcolor=BG,
+                ft.Container(height=20),
+                ft.Text("Irish Grown", size=30, weight=ft.FontWeight.W_800,
+                        color="white", text_align=ft.TextAlign.CENTER),
+                ft.Text("Producer Portal", size=14, color=MUTED,
+                        text_align=ft.TextAlign.CENTER),
+                ft.Container(height=36),
+                username_field,
+                ft.Container(height=10),
+                password_field,
+                ft.Container(height=6),
+                login_error,
+                ft.Container(height=18),
+                ft.Row(
+                    [
+                        ft.Button(
+                            content=ft.Row(
+                                [
+                                    ft.Icon(ft.Icons.LOGIN, size=18),
+                                    ft.Text("Sign In", weight=ft.FontWeight.BOLD),
+                                ],
+                                alignment=ft.MainAxisAlignment.CENTER,
+                                spacing=8,
+                                tight=True,
+                            ),
+                            on_click=do_login,
+                            style=ft.ButtonStyle(
+                                bgcolor=ACCENT,
+                                color=BG,
+                                shape=ft.RoundedRectangleBorder(radius=10),
+                            ),
+                            height=50,
+                            expand=True,
+                        )
+                    ],
+                ),
+            ],
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            spacing=0,
+        ),
     )
 
-    # ── Routing ───────────────────────────────────────────────────────────────
+    # ── Start ─────────────────────────────────────────────────────────────────
 
-    def route_change(e):
-        page.views.clear()
-        if page.route == "/dashboard":
-            page.views.append(dashboard_view)
-        else:
-            page.views.append(login_view)
-        page.update()
-
-    def view_pop(e):
-        page.views.pop()
-        if page.views:
-            page.go(page.views[-1].route)
-
-    page.on_route_change = route_change
-    page.on_view_pop     = view_pop
-
-    # Check for a live session from a previous run
     session = api.me()
     if session.get("logged_in") and session.get("user_type") == "producer":
-        page.go("/dashboard")
+        show_dashboard()
         refresh()
     else:
-        page.go("/")
+        show_login()
 
 
-ft.app(target=main)
+ft.run(main)
