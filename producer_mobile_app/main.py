@@ -72,7 +72,7 @@ def main(page: ft.Page):
                     ft.Icon(icon, color=ACCENT, size=22),
                     text_ctrl,
                     ft.Text(label, size=9, color=MUTED, weight=ft.FontWeight.BOLD,
-                            letter_spacing=0.8),
+                            style=ft.TextStyle(letter_spacing=0.8)),
                 ],
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 spacing=4,
