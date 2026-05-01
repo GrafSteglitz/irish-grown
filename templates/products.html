@@ -222,7 +222,7 @@ function _renderProductCard(p) {
       : '';
   const footerAction = stock > 0
     ? `<input class="qty-input-small" type="number" id="qty-${p.id}" value="1" min="1" max="${stock}" />
-       <button class="add-cart-btn" onclick="addToCart(${p.id},'qty-${p.id}',this)">
+       <button class="add-cart-btn" onclick="addToCart('${p.id}','qty-${p.id}',this)">
          <i data-lucide="shopping-basket"></i> Add
        </button>`
     : `<button class="add-cart-btn" disabled>Out of Stock</button>`;
