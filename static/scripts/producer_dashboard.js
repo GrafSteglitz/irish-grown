@@ -177,28 +177,132 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
     const form    = document.getElementById("add-product-form");
 
     function openModal()  { if (modal) { modal.style.display = "flex"; document.body.style.overflow = "hidden"; } }
-    function closeModal() { if (modal) { modal.style.display = "none"; document.body.style.overflow = ""; } }
+    function closeModal() {
+        if (modal) {
+            modal.style.display = "none";
+            document.body.style.overflow = "";
+            resetPhotoPicker();
+        }
+    }
 
     if (openBtn) openBtn.onclick = openModal;
     if (closeBtn) closeBtn.onclick = closeModal;
     window.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+    // ── Photo picker ──────────────────────────────────────────────
+    const stockSearchInput  = document.getElementById('stock-search-input');
+    const stockSearchBtn    = document.getElementById('stock-search-btn');
+    const stockResults      = document.getElementById('stock-results');
+    const stockPreview      = document.getElementById('stock-selected-preview');
+    const stockPreviewImg   = document.getElementById('stock-preview-img');
+    const stockPreviewAuthor= document.getElementById('stock-preview-author');
+    const stockClearBtn     = document.getElementById('stock-clear-btn');
+    const stockPhotoUrl     = document.getElementById('stock-photo-url');
+    const stockPhotoDl      = document.getElementById('stock-photo-dl');
+    const stockPhotoId      = document.getElementById('stock-photo-id');
+    const photoRequiredMsg  = document.getElementById('photo-required-msg');
+
+    document.querySelectorAll('.photo-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('.photo-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.photo-picker-panel').forEach(p => p.classList.remove('active'));
+            tab.classList.add('active');
+            document.getElementById(tab.dataset.panel)?.classList.add('active');
+            if (tab.dataset.panel === 'stock-panel' && !stockResults.children.length) {
+                const name = document.getElementById('product-name')?.value.trim();
+                if (name) { stockSearchInput.value = name; runStockSearch(name); }
+            }
+        });
+    });
+
+    async function runStockSearch(q) {
+        if (!q) return;
+        stockResults.innerHTML = '<div class="stock-searching">Searching…</div>';
+        try {
+            const res  = await fetch(`/api/unsplash/search?q=${encodeURIComponent(q)}`);
+            const data = await res.json();
+            stockResults.innerHTML = '';
+            if (!data.results?.length) {
+                stockResults.innerHTML = '<p class="stock-no-results">No results found.</p>';
+                return;
+            }
+            data.results.forEach(photo => {
+                const img = document.createElement('img');
+                img.src       = photo.thumb;
+                img.alt       = photo.alt;
+                img.className = 'stock-thumb';
+                img.title     = `Photo by ${photo.author} on Unsplash`;
+                img.addEventListener('click', () => selectStockPhoto(photo));
+                stockResults.appendChild(img);
+            });
+        } catch {
+            stockResults.innerHTML = '<p class="stock-no-results">Search failed. Please try again.</p>';
+        }
+    }
+
+    function selectStockPhoto(photo) {
+        stockPhotoUrl.value = photo.thumb;
+        stockPhotoDl.value  = photo.download_location;
+        stockPhotoId.value  = photo.id;
+
+        stockPreviewImg.src       = photo.thumb;
+        stockPreviewImg.alt       = photo.alt;
+        stockPreviewAuthor.innerHTML =
+            `Photo by <a href="${photo.author_url}?utm_source=irish_grown&utm_medium=referral" target="_blank" rel="noopener">${photo.author}</a> on <a href="https://unsplash.com?utm_source=irish_grown&utm_medium=referral" target="_blank" rel="noopener">Unsplash</a>`;
+
+        stockResults.style.display  = 'none';
+        stockPreview.style.display  = 'flex';
+        if (photoRequiredMsg) photoRequiredMsg.style.display = 'none';
+        document.querySelectorAll('.stock-thumb').forEach(t => t.classList.remove('selected'));
+    }
+
+    function clearStockPhoto() {
+        stockPhotoUrl.value = '';
+        stockPhotoDl.value  = '';
+        stockPhotoId.value  = '';
+        stockPreview.style.display  = 'none';
+        stockResults.style.display  = '';
+        document.querySelectorAll('.stock-thumb').forEach(t => t.classList.remove('selected'));
+    }
+
+    function resetPhotoPicker() {
+        clearStockPhoto();
+        stockSearchInput.value = '';
+        stockResults.innerHTML = '';
+        document.querySelectorAll('.photo-tab').forEach((t, i) => t.classList.toggle('active', i === 0));
+        document.querySelectorAll('.photo-picker-panel').forEach((p, i) => p.classList.toggle('active', i === 0));
+    }
+
+    if (stockSearchBtn) stockSearchBtn.addEventListener('click', () => runStockSearch(stockSearchInput.value.trim()));
+    if (stockSearchInput) stockSearchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runStockSearch(stockSearchInput.value.trim()); } });
+    if (stockClearBtn)   stockClearBtn.addEventListener('click', clearStockPhoto);
 
     if (form) {
         form.onsubmit = async (e) => {
             e.preventDefault();
             const formData = new FormData(form);
             const imageFile = formData.get('image');
+            const hasUpload = imageFile && imageFile.size > 0;
+            const hasStock  = !!stockPhotoUrl.value;
 
             if (imageFile && imageFile.size > 5 * 1024 * 1024) {
                 alert("Error: File is too large. Maximum size is 5MB.");
                 return;
             }
 
+            if (!hasUpload && !hasStock) {
+                if (photoRequiredMsg) photoRequiredMsg.style.display = 'flex';
+                return;
+            }
+            if (photoRequiredMsg) photoRequiredMsg.style.display = 'none';
+
+            const submitBtn = form.querySelector('.submit-btn');
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Creating…'; }
+
             try {
                 const response = await fetch('/api/products/add', { method: 'POST', body: formData });
                 const result = await response.json();
                 if (response.ok) {
-                    alert(result.message);
                     closeModal();
                     form.reset();
                     refreshProducts();
@@ -208,6 +312,8 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
             } catch (error) {
                 console.error("Error creating product:", error);
                 alert("An error occurred while creating the product.");
+            } finally {
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Create Product'; }
             }
         };
     }
