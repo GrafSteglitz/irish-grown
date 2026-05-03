@@ -16,10 +16,10 @@
 		{% endblock %}
 	</title>
 	{% block scripts %}
-	<script src="{{url_for('static', filename='formatting.js')}}" type="module"></script>
+	<script src="{{url_for('static', filename='scripts/formatting.js')}}" type="module"></script>
 	
 	<script type="module">
-		import { init } from "{{url_for('static',filename='formatting.js')}}";
+		import { init } from "{{url_for('static',filename='scripts/formatting.js')}}";
 		window.addEventListener("load", (event) => {
 			init();
 		});
@@ -356,7 +356,7 @@
 
 	<meta name="app-logged-in-customer" content="{{ 'true' if (logged_in and session.get('user_type') != 'producer') else 'false' }}">
 	<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-	<script src="{{ url_for('static', filename='cart.js') }}" defer></script>
+	<script src="{{ url_for('static', filename='scripts/cart.js') }}" defer></script>
 	<script>
 	window.addEventListener('load', () => { lucide.createIcons(); cartRefresh(); });
 	document.getElementById('nav-hamburger').addEventListener('click', function () {

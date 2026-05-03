@@ -14,7 +14,7 @@ Irish Grown – Fresh from Ireland's Finest Producers
      crossorigin=""></script>
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <script type="module">
-	import { initSearch } from "{{ url_for('static', filename='search.js') }}";
+	import { initSearch } from "{{ url_for('static', filename='scripts/search.js') }}";
 	window.addEventListener("load", () => {
 		initSearch('product-search', 'search-results');
 		lucide.createIcons();

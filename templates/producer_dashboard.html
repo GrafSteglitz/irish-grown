@@ -8,8 +8,8 @@ Irish Grown – Producer Portal
 <link rel="stylesheet" href="{{ url_for('static', filename='styles/search.css') }}">
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <script type="module">
-  import { initProducerDashboard } from "{{url_for('static',filename='producer_dashboard.js')}}";
-  import { initSearch } from "{{url_for('static',filename='search.js')}}";
+  import { initProducerDashboard } from "{{url_for('static',filename='scripts/producer_dashboard.js')}}";
+  import { initSearch } from "{{url_for('static',filename='scripts/search.js')}}";
   window.addEventListener("load", () => {
     const productsUrl     = "/api/producer/products";
     const ordersUrl       = "/api/producer/orders";
