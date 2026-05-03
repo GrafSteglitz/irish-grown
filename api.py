@@ -34,6 +34,7 @@ Products
   POST  /api/products/update-stock
   GET   /api/search
   GET   /api/products
+  GET   /api/unsplash/search
 
 Markets / Producers (public)
   GET   /api/markets
@@ -60,6 +61,7 @@ from datetime import datetime, date
 from functools import wraps
 
 import psycopg2.extras
+import requests as http_requests
 from flask import Blueprint, request, jsonify, session
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -74,10 +76,12 @@ api = Blueprint("api", __name__, url_prefix="/api")
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
-ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
-ALLOWED_MIMES      = {"image/png", "image/jpeg", "image/gif", "image/webp"}
-MAX_UPLOAD_BYTES   = 5 * 1024 * 1024
-UPLOAD_FOLDER      = "static"
+ALLOWED_EXTENSIONS  = {"png", "jpg", "jpeg", "gif", "webp"}
+ALLOWED_MIMES       = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+MAX_UPLOAD_BYTES    = 5 * 1024 * 1024
+UPLOAD_FOLDER       = "static"
+PRODUCTS_IMG_FOLDER = os.path.join("static", "img", "products")
+UNSPLASH_ACCESS_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "")
 PDF_UPLOAD_FOLDER  = os.path.join("static", "producer_docs")
 
 # EU 14 mandatory declarable allergens
@@ -831,11 +835,80 @@ def validate_coupon():
 
 # ── Products ──────────────────────────────────────────────────────────────────
 
+@api.route("/unsplash/search", methods=["GET"])
+@_require_login
+@limiter.limit("30 per minute")
+def unsplash_search():
+    q = (request.args.get("q") or "").strip()[:100]
+    if not q:
+        return jsonify({"results": []}), 200
+    if not UNSPLASH_ACCESS_KEY:
+        return jsonify({"status": "error", "message": "Unsplash not configured"}), 503
+
+    resp = http_requests.get(
+        "https://api.unsplash.com/search/photos",
+        params={"query": q, "per_page": 9, "orientation": "squarish"},
+        headers={"Authorization": f"Client-ID {UNSPLASH_ACCESS_KEY}"},
+        timeout=8,
+    )
+    if not resp.ok:
+        return jsonify({"status": "error", "message": "Unsplash search failed"}), 502
+
+    photos = []
+    for p in resp.json().get("results", []):
+        photos.append({
+            "id":                p["id"],
+            "thumb":             p["urls"]["small"],
+            "download_location": p["links"]["download_location"],
+            "alt":               p.get("alt_description") or p.get("description") or q,
+            "author":            p["user"]["name"],
+            "author_url":        p["user"]["links"]["html"],
+        })
+    return jsonify({"results": photos}), 200
+
+
+def _download_unsplash_photo(download_location: str, photo_id: str) -> str | None:
+    """Download an Unsplash photo, save to PRODUCTS_IMG_FOLDER, return relative path."""
+    # Hit the download endpoint so Unsplash can track it (API requirement)
+    dl_resp = http_requests.get(
+        download_location,
+        headers={"Authorization": f"Client-ID {UNSPLASH_ACCESS_KEY}"},
+        timeout=8,
+    )
+    if not dl_resp.ok:
+        return None
+    download_url = dl_resp.json().get("url")
+    if not download_url:
+        return None
+
+    img_resp = http_requests.get(download_url, timeout=15, stream=True)
+    if not img_resp.ok:
+        return None
+
+    content_type = img_resp.headers.get("Content-Type", "image/jpeg")
+    ext = content_type.split("/")[-1].split(";")[0].strip() or "jpg"
+    if ext not in ALLOWED_EXTENSIONS:
+        ext = "jpg"
+
+    os.makedirs(PRODUCTS_IMG_FOLDER, exist_ok=True)
+    filename  = f"{photo_id}_{uuid.uuid4().hex[:8]}.{ext}"
+    save_path = os.path.join(PRODUCTS_IMG_FOLDER, filename)
+
+    with open(save_path, "wb") as f:
+        for chunk in img_resp.iter_content(65536):
+            f.write(chunk)
+
+    return f"img/products/{filename}"
+
+
 @api.route("/products/add", methods=["POST"])
 @_require_login
 def add_product():
-    file      = request.files.get("image")
-    image_path = None
+    file        = request.files.get("image")
+    stock_photo = request.form.get("stock_photo_url", "").strip()
+    stock_dl    = request.form.get("stock_photo_download_location", "").strip()
+    stock_id    = request.form.get("stock_photo_id", "").strip()
+    image_path  = None
 
     if file and file.filename:
         if not _allowed_image(file.filename, file.content_type or ""):
@@ -844,11 +917,15 @@ def add_product():
         if len(content) > MAX_UPLOAD_BYTES:
             return jsonify({"status": "error", "message": "File is too large (max 5MB)"}), 413
         filename = secure_filename(file.filename)
-        os.makedirs(os.path.join(UPLOAD_FOLDER, "img"), exist_ok=True)
-        save_path = os.path.join(UPLOAD_FOLDER, "img", filename)
+        os.makedirs(PRODUCTS_IMG_FOLDER, exist_ok=True)
+        save_path = os.path.join(PRODUCTS_IMG_FOLDER, filename)
         with open(save_path, "wb") as f:
             f.write(content)
-        image_path = f"img/{filename}"
+        image_path = f"img/products/{filename}"
+    elif stock_photo and stock_dl and stock_id:
+        image_path = _download_unsplash_photo(stock_dl, stock_id)
+        if not image_path:
+            return jsonify({"status": "error", "message": "Failed to download stock photo. Please try again or upload your own."}), 502
 
     name        = request.form.get("name",        "")[:200]
     description = request.form.get("description", "")[:1000]
@@ -857,6 +934,9 @@ def add_product():
     category    = request.form.get("category", "") or None
     allergens   = [a for a in request.form.getlist("allergens") if a in _VALID_ALLERGENS]
     username    = session.get("username")
+
+    if not image_path:
+        return jsonify({"status": "error", "message": "A product photo is required. Please upload one or choose a stock image."}), 400
 
     if not category:
         return jsonify({"status": "error", "message": "Please select a product category"}), 400

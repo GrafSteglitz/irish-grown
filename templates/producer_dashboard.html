@@ -667,8 +667,43 @@ Irish Grown – Producer Portal
         </select>
       </div>
       <div class="form-group">
-        <label for="product-image">Product Image</label>
-        <input type="file" id="product-image" name="image" accept="image/*">
+        <label>Product Photo <span class="field-required">*</span></label>
+        <div class="photo-picker">
+          <div class="photo-picker-tabs">
+            <button type="button" class="photo-tab active" data-panel="upload-panel">
+              <i data-lucide="upload"></i> Upload
+            </button>
+            <button type="button" class="photo-tab" data-panel="stock-panel">
+              <i data-lucide="images"></i> Stock Photo
+            </button>
+          </div>
+
+          <div class="photo-picker-panel active" id="upload-panel">
+            <input type="file" id="product-image" name="image" accept="image/*">
+          </div>
+
+          <div class="photo-picker-panel" id="stock-panel">
+            <div class="stock-search-row">
+              <input type="text" id="stock-search-input" placeholder="Search e.g. fresh eggs, honey…" autocomplete="off">
+              <button type="button" id="stock-search-btn"><i data-lucide="search"></i></button>
+            </div>
+            <div id="stock-results" class="stock-results"></div>
+            <div id="stock-selected-preview" class="stock-selected-preview" style="display:none">
+              <img id="stock-preview-img" src="" alt="">
+              <div class="stock-preview-meta">
+                <span id="stock-preview-author"></span>
+                <button type="button" id="stock-clear-btn"><i data-lucide="x"></i> Clear</button>
+              </div>
+            </div>
+          </div>
+
+          <input type="hidden" name="stock_photo_url" id="stock-photo-url">
+          <input type="hidden" name="stock_photo_download_location" id="stock-photo-dl">
+          <input type="hidden" name="stock_photo_id" id="stock-photo-id">
+          <p class="photo-required-msg" id="photo-required-msg" style="display:none">
+            <i data-lucide="alert-circle"></i> A photo is required.
+          </p>
+        </div>
       </div>
       <div class="form-group">
         <label for="product-description">Description</label>
