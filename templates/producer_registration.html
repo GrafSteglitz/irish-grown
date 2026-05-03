@@ -3,9 +3,9 @@
 Producer Registration
 {% endblock %}
 {% block scripts %}
-	<script src="{{url_for('static', filename='forms.js')}}" type="module"></script>
+	<script src="{{url_for('static', filename='scripts/forms.js')}}" type="module"></script>
 	<script type="module">
-		import {init} from "{{url_for('static',filename='forms.js')}}";
+		import {init} from "{{url_for('static',filename='scripts/forms.js')}}";
 		window.addEventListener("load", (event) => {
 	        init();
 	    });
