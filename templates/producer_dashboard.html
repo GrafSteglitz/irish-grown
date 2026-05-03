@@ -4,8 +4,8 @@ Irish Grown – Producer Portal
 {% endblock %}
 {% block scripts %}
 {{ super() }}
-<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='search.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='styles/dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='styles/search.css') }}">
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <script type="module">
   import { initProducerDashboard } from "{{url_for('static',filename='producer_dashboard.js')}}";
