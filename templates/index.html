@@ -103,95 +103,7 @@ Irish Grown – Fresh from Ireland's Finest Producers
 
       <div class="carousel-wrapper">
         <div class="carousel-track" id="carousel-track">
-
-          <a href="{{ url_for('producers') }}" class="product-card">
-            <span class="product-badge"><i data-lucide="leaf"></i> Farm Fresh</span>
-            <img src="{{ url_for('static', filename='img/eggs.png') }}" alt="Farm fresh eggs">
-            <h3>Farm Fresh Eggs</h3>
-            <p>Free-range eggs from the O'Callaghans' family farm, Co. Cavan.</p>
-            <div class="product-meta">
-              <span class="star-rating">★★★★★</span>
-              <span class="producer-name">O'Callaghan Farm, Cavan</span>
-            </div>
-          </a>
-
-          <a href="/producers" class="product-card">
-            <span class="product-badge"><i data-lucide="wheat"></i> Artisan Baked</span>
-            <img src="{{ url_for('static', filename='img/wholemeal_bread.png') }}" alt="Wholemeal sourdough">
-            <h3>Martin's Wholemeal Sourdough</h3>
-            <p>Rustic loaves made from organic Irish rye, East Cork &amp; Waterford.</p>
-            <div class="product-meta">
-              <span class="star-rating">★★★★★</span>
-              <span class="producer-name">Martin's Bakery, Cork</span>
-            </div>
-          </a>
-
-          <a href="/producers" class="product-card">
-            <span class="product-badge"><i data-lucide="sprout"></i> Organic</span>
-            <img src="{{ url_for('static', filename='img/blackberry_honey.png') }}" alt="Blackberry and Heather Honey">
-            <h3>Caheragh Heather &amp; Blackberry Honey</h3>
-            <p>Golden honey from heather and brambles at Caheragh's Organic Farm, Co. Cork.</p>
-            <div class="product-meta">
-              <span class="star-rating">★★★★★</span>
-              <span class="producer-name">Caheragh Farm, Cork</span>
-            </div>
-          </a>
-
-          <a href="/producers" class="product-card">
-            <span class="product-badge"><i data-lucide="droplets"></i> Dairy</span>
-            <img src="{{ url_for('static', filename='img/eggs.png') }}" alt="Farmhouse Butter">
-            <h3>Connemara Farmhouse Butter</h3>
-            <p>Hand-churned cultured butter from grass-fed cows on the Atlantic coast, Co. Galway.</p>
-            <div class="product-meta">
-              <span class="star-rating">★★★★★</span>
-              <span class="producer-name">Connemara Creamery, Galway</span>
-            </div>
-          </a>
-
-          <a href="/producers" class="product-card">
-            <span class="product-badge"><i data-lucide="beef"></i> Free Range</span>
-            <img src="{{ url_for('static', filename='img/wholemeal_bread.png') }}" alt="Wicklow Lamb">
-            <h3>Wicklow Mountain Lamb</h3>
-            <p>Tender mountain lamb raised on wild heather and grasses in the Wicklow hills.</p>
-            <div class="product-meta">
-              <span class="star-rating">★★★★★</span>
-              <span class="producer-name">Kavanagh's Farm, Wicklow</span>
-            </div>
-          </a>
-
-          <a href="/producers" class="product-card">
-            <span class="product-badge"><i data-lucide="apple"></i> Seasonal</span>
-            <img src="{{ url_for('static', filename='img/blackberry_honey.png') }}" alt="Orchard Apples">
-            <h3>Tipperary Heritage Apples</h3>
-            <p>Crisp heritage varieties — Bramley, Cox &amp; Discovery — picked fresh each autumn.</p>
-            <div class="product-meta">
-              <span class="star-rating">★★★★☆</span>
-              <span class="producer-name">Lough Derg Orchard, Tipperary</span>
-            </div>
-          </a>
-
-          <a href="/producers" class="product-card">
-            <span class="product-badge"><i data-lucide="fish"></i> Wild Caught</span>
-            <img src="{{ url_for('static', filename='img/eggs.png') }}" alt="Atlantic Smoked Salmon">
-            <h3>Donegal Atlantic Smoked Salmon</h3>
-            <p>Wild-caught Atlantic salmon, oak-smoked over 24 hours on the Donegal coast.</p>
-            <div class="product-meta">
-              <span class="star-rating">★★★★★</span>
-              <span class="producer-name">Mulroy Bay Smokehouse, Donegal</span>
-            </div>
-          </a>
-
-          <a href="/producers" class="product-card">
-            <span class="product-badge"><i data-lucide="flower-2"></i> Herbal</span>
-            <img src="{{ url_for('static', filename='img/blackberry_honey.png') }}" alt="Herb Oils">
-            <h3>Clare Herb &amp; Wildflower Oils</h3>
-            <p>Cold-pressed rapeseed oil infused with fresh-grown herbs from the Burren, Co. Clare.</p>
-            <div class="product-meta">
-              <span class="star-rating">★★★★★</span>
-              <span class="producer-name">Burren Botanicals, Clare</span>
-            </div>
-          </a>
-
+          <div class="featured-loading">Loading featured products…</div>
         </div>
       </div>
     </div>
@@ -200,55 +112,107 @@ Irish Grown – Fresh from Ireland's Finest Producers
 
     <script>
     (function () {
-      const track    = document.getElementById('carousel-track');
-      const dotsWrap = document.getElementById('carousel-dots');
-      const btnPrev  = document.getElementById('carousel-prev');
-      const btnNext  = document.getElementById('carousel-next');
-      const VISIBLE  = 3;       // cards shown at once
-      const INTERVAL = 4500;    // ms between auto-advances
-
-      const cards = track.querySelectorAll('.product-card');
-      const total = cards.length;
-      const steps = total - VISIBLE + 1;  // valid index positions
+      const VISIBLE  = 3;
+      const INTERVAL = 4500;
       let current = 0;
       let timer;
 
-      // Build dots
-      for (let i = 0; i < steps; i++) {
-        const dot = document.createElement('button');
-        dot.className = 'carousel-dot' + (i === 0 ? ' active' : '');
-        dot.addEventListener('click', () => goTo(i));
-        dotsWrap.appendChild(dot);
-      }
-
       function cardWidth() {
-        return cards[0].getBoundingClientRect().width + 16; // card + gap
+        const card = document.querySelector('#carousel-track .product-card');
+        return card ? card.getBoundingClientRect().width + 16 : 0;
       }
 
-      function goTo(index) {
-        current = Math.max(0, Math.min(index, steps - 1));
-        track.style.transform = `translateX(-${current * cardWidth()}px)`;
-        dotsWrap.querySelectorAll('.carousel-dot').forEach((d, i) =>
-          d.classList.toggle('active', i === current));
+      function initCarousel() {
+        const track    = document.getElementById('carousel-track');
+        const dotsWrap = document.getElementById('carousel-dots');
+        const btnPrev  = document.getElementById('carousel-prev');
+        const btnNext  = document.getElementById('carousel-next');
+        const cards    = track.querySelectorAll('.product-card');
+        const total    = cards.length;
+        if (!total) return;
+        const steps = Math.max(1, total - VISIBLE + 1);
+        current = 0;
+        dotsWrap.innerHTML = '';
+        for (let i = 0; i < steps; i++) {
+          const dot = document.createElement('button');
+          dot.className = 'carousel-dot' + (i === 0 ? ' active' : '');
+          dot.addEventListener('click', () => goTo(i));
+          dotsWrap.appendChild(dot);
+        }
+
+        function goTo(index) {
+          current = Math.max(0, Math.min(index, steps - 1));
+          track.style.transform = `translateX(-${current * cardWidth()}px)`;
+          dotsWrap.querySelectorAll('.carousel-dot').forEach((d, i) =>
+            d.classList.toggle('active', i === current));
+        }
+        function next() { goTo(current + 1 < steps ? current + 1 : 0); }
+        function prev() { goTo(current - 1 >= 0 ? current - 1 : steps - 1); }
+        function startAuto() { timer = setInterval(next, INTERVAL); }
+        function stopAuto()  { clearInterval(timer); }
+
+        btnNext.addEventListener('click', () => { stopAuto(); next(); startAuto(); });
+        btnPrev.addEventListener('click', () => { stopAuto(); prev(); startAuto(); });
+        track.parentElement.addEventListener('mouseenter', stopAuto);
+        track.parentElement.addEventListener('mouseleave', startAuto);
+        window.addEventListener('resize', () => goTo(current));
+        startAuto();
       }
 
-      function next() { goTo(current + 1 < steps ? current + 1 : 0); }
-      function prev() { goTo(current - 1 >= 0 ? current - 1 : steps - 1); }
+      function starsHtml(avg, count) {
+        if (!count) return '<span class="new-badge">New</span>';
+        const full  = Math.round(avg);
+        const stars = '★'.repeat(full) + '☆'.repeat(5 - full);
+        return `<span class="star-rating">${stars}</span><span class="review-count">(${count})</span>`;
+      }
 
-      function startAuto() { timer = setInterval(next, INTERVAL); }
-      function stopAuto()  { clearInterval(timer); }
+      function renderCards(products) {
+        const track = document.getElementById('carousel-track');
+        if (!products.length) {
+          track.innerHTML = '<div class="featured-empty">No featured products yet — check back soon!</div>';
+          return;
+        }
+        track.innerHTML = products.map(p => {
+          const img = p.image_path
+            ? `<img src="/static/${p.image_path}" alt="${p.name}">`
+            : `<div class="product-card-no-img"><i data-lucide="image-off"></i></div>`;
+          const location = p.distance_km != null
+            ? `${p.distance_km} km away`
+            : (p.county || '');
+          return `
+            <a href="/producers/${p.producer_username}" class="product-card">
+              <span class="product-badge"><i data-lucide="leaf"></i> ${p.category || 'Irish Produce'}</span>
+              ${img}
+              <h3>${p.name}</h3>
+              <p>€${p.price.toFixed(2)} · ${p.producer_name}</p>
+              <div class="product-meta">
+                ${starsHtml(p.avg_rating, p.review_count)}
+                <span class="producer-name">${location}</span>
+              </div>
+            </a>`;
+        }).join('');
+        lucide.createIcons();
+        initCarousel();
+      }
 
-      btnNext.addEventListener('click', () => { stopAuto(); next(); startAuto(); });
-      btnPrev.addEventListener('click', () => { stopAuto(); prev(); startAuto(); });
+      function loadFeatured(lat, lng) {
+        let url = '/api/featured-products?limit=8';
+        if (lat != null) url += `&lat=${lat}&lng=${lng}`;
+        fetch(url)
+          .then(r => r.json())
+          .then(d => renderCards(d.products || []))
+          .catch(() => renderCards([]));
+      }
 
-      // Pause on hover
-      track.parentElement.addEventListener('mouseenter', stopAuto);
-      track.parentElement.addEventListener('mouseleave', startAuto);
-
-      // Recalculate on resize
-      window.addEventListener('resize', () => goTo(current));
-
-      startAuto();
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          p  => loadFeatured(p.coords.latitude, p.coords.longitude),
+          () => loadFeatured(null, null),
+          { timeout: 5000 }
+        );
+      } else {
+        loadFeatured(null, null);
+      }
     })();
     </script>
 
@@ -260,7 +224,7 @@ Irish Grown – Fresh from Ireland's Finest Producers
     <script>
     (function () {
       const IRELAND = [53.5, -8.0];
-      const map = L.map('producer-map').setView(IRELAND, 7);
+      const map = L.map('producer-map', { scrollWheelZoom: false }).setView(IRELAND, 7);
 
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
