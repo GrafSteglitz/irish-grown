@@ -11,7 +11,7 @@
 </div>
 
 <!-- Review modal -->
-<div id="review-modal" class="review-modal-overlay" hidden>
+<div id="review-modal" class="review-modal-overlay">
   <div class="review-modal" role="dialog" aria-modal="true" aria-labelledby="review-modal-title">
     <button class="modal-close" id="review-modal-close" aria-label="Close">&#x2715;</button>
     <h3 id="review-modal-title">Leave a Review</h3>
@@ -52,11 +52,11 @@ function openReviewModal(productId, productName) {
   document.getElementById('review-error').textContent = '';
   document.getElementById('review-submit').disabled = true;
   document.querySelectorAll('.star-btn').forEach(b => b.classList.remove('active'));
-  document.getElementById('review-modal').hidden = false;
+  document.getElementById('review-modal').classList.add('is-open');
 }
 
 function closeReviewModal() {
-  document.getElementById('review-modal').hidden = true;
+  document.getElementById('review-modal').classList.remove('is-open');
   _reviewProductId = null;
   _reviewRating    = 0;
 }
