@@ -1,14 +1,14 @@
 import hmac
 import os
-from flask import Flask, render_template, request, redirect, url_for, session, jsonify
 from dotenv import load_dotenv
 
+load_dotenv()
+
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify
 from extensions import limiter, csrf
 from api import api as api_blueprint
 
 UPLOAD_FOLDER = "static"
-
-load_dotenv()
 
 app = Flask(__name__)
 app.config['SECRET_KEY']             = os.getenv("APP_KEY")
