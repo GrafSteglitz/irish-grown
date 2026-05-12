@@ -50,6 +50,12 @@ Producer settings
 Customer account
   GET   /api/account/me
 
+Featured products (public)
+  GET   /api/featured-products
+
+Reviews
+  POST  /api/reviews
+
 Admin
   GET   /api/admin/analytics
 """
@@ -1131,15 +1137,20 @@ def account_me():
                   o.status::TEXT AS status,
                   COALESCE(
                       json_agg(json_build_object(
-                          'name', oi.product_name,
-                          'qty',  oi.quantity,
-                          'price', oi.unit_price::FLOAT
+                          'name',        oi.product_name,
+                          'qty',         oi.quantity,
+                          'price',       oi.unit_price::FLOAT,
+                          'product_id',  oi.product_id::TEXT,
+                          'image_path',  oi.image_path,
+                          'has_review',  (rv.id IS NOT NULL)
                       )) FILTER (WHERE oi.id IS NOT NULL),
                       '[]'::json
                   ) AS items
-           FROM orders o
+           FROM customers c
+           JOIN orders o ON o.customer_id = c.id
            LEFT JOIN order_items oi ON oi.order_id = o.id
-           WHERE o.customer_id = (SELECT id FROM customers WHERE username = %s)
+           LEFT JOIN reviews rv ON rv.product_id = oi.product_id AND rv.customer_id = c.id
+           WHERE c.username = %s
            GROUP BY o.id, o.placed_at, o.total, o.status
            ORDER BY o.placed_at DESC""",
         (username,)
@@ -1388,6 +1399,134 @@ def update_product_delivery():
                 )
 
     return jsonify({"status": "success"})
+
+# ── Featured products ─────────────────────────────────────────────────────────
+
+@api.route("/featured-products", methods=["GET"])
+@limiter.limit("60 per minute")
+def featured_products():
+    try:
+        user_lat = float(request.args["lat"]) if request.args.get("lat") else None
+        user_lng = float(request.args["lng"]) if request.args.get("lng") else None
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid lat/lng"}), 400
+
+    limit = min(int(request.args.get("limit", 8)), 20)
+
+    # Score = 60 % rating + 40 % proximity (capped at ~250 km meaningful range).
+    # Products with no reviews still appear, ranked by proximity then recency.
+    rows = db_fetchall(
+        """
+        WITH product_ratings AS (
+            SELECT product_id,
+                   ROUND(AVG(rating)::NUMERIC, 1)::FLOAT AS avg_rating,
+                   COUNT(*)::INT                          AS review_count
+            FROM   reviews
+            GROUP  BY product_id
+        ),
+        closest_pickup AS (
+            SELECT pl.producer_id,
+                   MIN(
+                       CASE WHEN %s IS NOT NULL AND pl.latitude IS NOT NULL THEN
+                           6371.0 * acos(LEAST(1.0,
+                               cos(radians(%s::FLOAT)) * cos(radians(pl.latitude::FLOAT))
+                               * cos(radians(pl.longitude::FLOAT) - radians(%s::FLOAT))
+                               + sin(radians(%s::FLOAT)) * sin(radians(pl.latitude::FLOAT))
+                           ))
+                       ELSE NULL END
+                   ) AS distance_km
+            FROM   pickup_locations pl
+            GROUP  BY pl.producer_id
+        )
+        SELECT
+            p.id::TEXT                                    AS id,
+            p.name,
+            p.price::FLOAT                                AS price,
+            p.image_path,
+            p.category,
+            pr.business_name                              AS producer_name,
+            pr.username                                   AS producer_username,
+            pr.county,
+            COALESCE(rats.avg_rating,   0.0)              AS avg_rating,
+            COALESCE(rats.review_count, 0)                AS review_count,
+            ROUND(cp.distance_km::NUMERIC, 1)::FLOAT      AS distance_km,
+            (
+                COALESCE(rats.avg_rating, 0.0) / 5.0 * 0.6
+                + CASE WHEN cp.distance_km IS NOT NULL
+                      THEN 1.0 / (1.0 + cp.distance_km / 50.0) * 0.4
+                      ELSE 0.0 END
+            )                                             AS score
+        FROM   products p
+        JOIN   producers pr       ON pr.id = p.producer_id
+        LEFT   JOIN product_ratings rats ON rats.product_id = p.id
+        LEFT   JOIN closest_pickup  cp   ON cp.producer_id  = pr.id
+        WHERE  p.stock > 0
+        ORDER  BY score DESC,
+                  COALESCE(rats.review_count, 0) DESC,
+                  p.created_at DESC
+        LIMIT  %s
+        """,
+        (user_lat, user_lat, user_lng, user_lat, limit)
+    )
+    return jsonify({"products": rows})
+
+
+# ── Reviews ───────────────────────────────────────────────────────────────────
+
+@api.route("/reviews", methods=["POST"])
+@_require_customer
+@limiter.limit("20 per minute")
+def submit_review():
+    username = session["username"]
+    data     = request.get_json(force=True, silent=True) or {}
+
+    product_id   = (data.get("product_id") or "").strip()
+    rating       = data.get("rating")
+    body         = (data.get("body") or "").strip() or None
+    is_anonymous = bool(data.get("is_anonymous", False))
+
+    if not product_id:
+        return jsonify({"status": "error", "message": "product_id required"}), 400
+    try:
+        uuid.UUID(product_id)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid product_id"}), 400
+    if not isinstance(rating, int) or not (1 <= rating <= 5):
+        return jsonify({"status": "error", "message": "Rating must be 1–5"}), 400
+
+    customer = db_fetchone("SELECT id FROM customers WHERE username = %s", (username,))
+    if not customer:
+        return jsonify({"status": "error", "message": "Customer not found"}), 404
+
+    purchased = db_fetchone(
+        """SELECT 1
+           FROM   orders o
+           JOIN   order_items oi ON oi.order_id = o.id
+           WHERE  o.customer_id = %s
+             AND  oi.product_id = %s::UUID
+             AND  o.status      = 'delivered'
+           LIMIT  1""",
+        (customer["id"], product_id)
+    )
+    if not purchased:
+        return jsonify({
+            "status":  "error",
+            "message": "You can only review products from delivered orders"
+        }), 403
+
+    try:
+        db_execute(
+            """INSERT INTO reviews (product_id, customer_id, rating, body, is_anonymous)
+               VALUES (%s::UUID, %s, %s, %s, %s)""",
+            (product_id, customer["id"], rating, body, is_anonymous)
+        )
+    except Exception as exc:
+        if "reviews_one_per_customer" in str(exc):
+            return jsonify({"status": "error", "message": "You have already reviewed this product"}), 409
+        raise
+
+    return jsonify({"status": "success"})
+
 
 # ── Admin analytics ───────────────────────────────────────────────────────────
 

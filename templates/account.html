@@ -10,9 +10,165 @@
   <div class="loading-placeholder">Loading account…</div>
 </div>
 
+<!-- Review modal -->
+<div id="review-modal" class="review-modal-overlay" hidden>
+  <div class="review-modal" role="dialog" aria-modal="true" aria-labelledby="review-modal-title">
+    <button class="modal-close" id="review-modal-close" aria-label="Close">&#x2715;</button>
+    <h3 id="review-modal-title">Leave a Review</h3>
+    <p class="review-product-name" id="review-modal-product-name"></p>
+    <div class="star-picker" id="star-picker" role="group" aria-label="Rating">
+      <button class="star-btn" data-val="1" aria-label="1 star">&#9733;</button>
+      <button class="star-btn" data-val="2" aria-label="2 stars">&#9733;</button>
+      <button class="star-btn" data-val="3" aria-label="3 stars">&#9733;</button>
+      <button class="star-btn" data-val="4" aria-label="4 stars">&#9733;</button>
+      <button class="star-btn" data-val="5" aria-label="5 stars">&#9733;</button>
+    </div>
+    <textarea id="review-body" placeholder="Share your experience (optional)" rows="4" maxlength="1000"></textarea>
+    <label class="anon-label">
+      <input type="checkbox" id="review-anon">
+      Post anonymously
+    </label>
+    <button class="btn-submit-review" id="review-submit" disabled>Submit Review</button>
+    <p class="review-error" id="review-error"></p>
+  </div>
+</div>
+
 <script>
-function _escHtml(str) {
+function _esc(str) {
   return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Review modal ──────────────────────────────────────────────────────────────
+
+let _reviewProductId = null;
+let _reviewRating    = 0;
+
+function openReviewModal(productId, productName) {
+  _reviewProductId = productId;
+  _reviewRating    = 0;
+  document.getElementById('review-modal-product-name').textContent = productName;
+  document.getElementById('review-body').value = '';
+  document.getElementById('review-anon').checked = false;
+  document.getElementById('review-error').textContent = '';
+  document.getElementById('review-submit').disabled = true;
+  document.querySelectorAll('.star-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('review-modal').hidden = false;
+}
+
+function closeReviewModal() {
+  document.getElementById('review-modal').hidden = true;
+  _reviewProductId = null;
+  _reviewRating    = 0;
+}
+
+document.getElementById('review-modal-close').addEventListener('click', closeReviewModal);
+document.getElementById('review-modal').addEventListener('click', e => {
+  if (e.target === e.currentTarget) closeReviewModal();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeReviewModal();
+});
+
+document.querySelectorAll('.star-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    _reviewRating = parseInt(btn.dataset.val, 10);
+    document.querySelectorAll('.star-btn').forEach(b =>
+      b.classList.toggle('active', parseInt(b.dataset.val, 10) <= _reviewRating));
+    document.getElementById('review-submit').disabled = false;
+  });
+  btn.addEventListener('mouseenter', () => {
+    const val = parseInt(btn.dataset.val, 10);
+    document.querySelectorAll('.star-btn').forEach(b =>
+      b.classList.toggle('hovered', parseInt(b.dataset.val, 10) <= val));
+  });
+  btn.addEventListener('mouseleave', () => {
+    document.querySelectorAll('.star-btn').forEach(b => b.classList.remove('hovered'));
+  });
+});
+
+document.getElementById('review-submit').addEventListener('click', async () => {
+  if (!_reviewRating) return;
+  const btn = document.getElementById('review-submit');
+  btn.disabled = true;
+  btn.textContent = 'Submitting…';
+  try {
+    const res = await fetch('/api/reviews', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        product_id:   _reviewProductId,
+        rating:       _reviewRating,
+        body:         document.getElementById('review-body').value.trim() || null,
+        is_anonymous: document.getElementById('review-anon').checked,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      document.getElementById('review-error').textContent = data.message || 'Something went wrong.';
+      btn.disabled = false;
+      btn.textContent = 'Submit Review';
+      return;
+    }
+    // Mark all "Write a review" buttons for this product as reviewed
+    document.querySelectorAll(`[data-review-product="${_reviewProductId}"]`).forEach(el => {
+      el.outerHTML = '<span class="reviewed-badge">&#10003; Reviewed</span>';
+    });
+    closeReviewModal();
+  } catch {
+    document.getElementById('review-error').textContent = 'Network error — please try again.';
+    btn.disabled = false;
+    btn.textContent = 'Submit Review';
+  }
+});
+
+// ── Order expand / collapse ───────────────────────────────────────────────────
+
+function toggleOrder(id) {
+  const detail = document.getElementById(`order-detail-${id}`);
+  const chevron = document.getElementById(`chevron-${id}`);
+  if (!detail) return;
+  const open = detail.hidden;
+  detail.hidden = !open;
+  if (chevron) chevron.style.transform = open ? 'rotate(180deg)' : '';
+}
+
+// ── Account page ──────────────────────────────────────────────────────────────
+
+function statusBadge(status) {
+  const classes = {
+    delivered:  'badge-delivered',
+    confirmed:  'badge-confirmed',
+    shipped:    'badge-shipped',
+    pending:    'badge-pending',
+    cancelled:  'badge-cancelled',
+    refunded:   'badge-refunded',
+  };
+  const cls = classes[status] || 'badge-pending';
+  return `<span class="order-status-badge ${cls}">${_esc(status)}</span>`;
+}
+
+function itemsHtml(items, orderStatus) {
+  if (!items || !items.length) return '<p class="no-items">No item details available.</p>';
+  return items.map(item => {
+    const img = item.image_path
+      ? `<img src="/static/${_esc(item.image_path)}" alt="${_esc(item.name)}" class="order-item-thumb">`
+      : `<div class="order-item-thumb order-item-no-img"></div>`;
+    let reviewAction = '';
+    if (orderStatus === 'delivered' && item.product_id) {
+      reviewAction = item.has_review
+        ? '<span class="reviewed-badge">&#10003; Reviewed</span>'
+        : `<button class="btn-review" data-review-product="${_esc(item.product_id)}" onclick="openReviewModal('${_esc(item.product_id)}', '${_esc(item.name).replace(/'/g,"\\'")}')">Write a review</button>`;
+    }
+    return `
+      <div class="order-item">
+        ${img}
+        <div class="order-item-info">
+          <span class="order-item-name">${_esc(item.name)}</span>
+          <span class="order-item-qty">x${item.qty} &nbsp;·&nbsp; €${Number(item.price).toFixed(2)} each</span>
+        </div>
+        ${reviewAction}
+      </div>`;
+  }).join('');
 }
 
 async function loadAccount() {
@@ -28,21 +184,23 @@ async function loadAccount() {
 
     let ordersHtml;
     if (orders.length) {
-      const rows = orders.map(o => `
-        <tr>
-          <td>#${_escHtml(o.id || '—')}</td>
-          <td>${_escHtml(o.date || '—')}</td>
-          <td>${(o.items || []).length}</td>
-          <td>€${_escHtml(o.total || '0.00')}</td>
-          <td>${_escHtml(o.status || 'Processing')}</td>
-        </tr>`).join('');
-      ordersHtml = `
-        <table class="orders-table">
-          <thead><tr>
-            <th>Order</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th>
-          </tr></thead>
-          <tbody>${rows}</tbody>
-        </table>`;
+      ordersHtml = orders.map(o => {
+        const shortId = '#' + _esc((o.id || '').slice(0, 8));
+        return `
+          <div class="order-card">
+            <div class="order-card-header" onclick="toggleOrder('${_esc(o.id)}')">
+              <span class="order-id">${shortId}</span>
+              <span class="order-date">${_esc(o.date || '—')}</span>
+              <span class="order-items-count">${(o.items || []).length} item${(o.items || []).length !== 1 ? 's' : ''}</span>
+              <span class="order-total">€${Number(o.total || 0).toFixed(2)}</span>
+              ${statusBadge(o.status)}
+              <span class="order-chevron" id="chevron-${_esc(o.id)}">&#8964;</span>
+            </div>
+            <div class="order-card-detail" id="order-detail-${_esc(o.id)}" hidden>
+              ${itemsHtml(o.items, o.status)}
+            </div>
+          </div>`;
+      }).join('');
     } else {
       ordersHtml = `
         <div class="empty-state">
@@ -54,17 +212,15 @@ async function loadAccount() {
     }
 
     page.innerHTML = `
-      <!-- Header -->
       <div class="account-header">
         <div class="account-avatar"><i data-lucide="user"></i></div>
         <div class="account-header-info">
-          <h1>${_escHtml(name)}</h1>
-          <p>Member since ${_escHtml(c.joined || 'N/A')} &nbsp;·&nbsp; @${_escHtml(c.username || '')}</p>
+          <h1>${_esc(name)}</h1>
+          <p>Member since ${_esc(c.joined || 'N/A')} &nbsp;·&nbsp; @${_esc(c.username || '')}</p>
         </div>
         <div class="account-header-badge">Customer</div>
       </div>
 
-      <!-- Stats -->
       <div class="account-card">
         <h2><i data-lucide="bar-chart-2"></i> Overview</h2>
         <div class="account-stats">
@@ -80,27 +236,25 @@ async function loadAccount() {
           </div>
           <div class="stat-tile">
             <i data-lucide="map-pin"></i>
-            <span class="stat-num">${_escHtml(c.county || '—')}</span>
+            <span class="stat-num">${_esc(c.county || '—')}</span>
             <span class="stat-label">Your county</span>
           </div>
         </div>
       </div>
 
-      <!-- Profile info -->
       <div class="account-card">
         <h2><i data-lucide="user-circle"></i> Profile information</h2>
         <div class="profile-grid">
-          <div class="profile-field"><label>Full name</label><span>${_escHtml(c.name || '—')}</span></div>
-          <div class="profile-field"><label>Username</label><span>@${_escHtml(c.username || '—')}</span></div>
-          <div class="profile-field"><label>Email address</label><span>${_escHtml(c.email || '—')}</span></div>
-          <div class="profile-field"><label>Member since</label><span>${_escHtml(c.joined || '—')}</span></div>
+          <div class="profile-field"><label>Full name</label><span>${_esc(c.name || '—')}</span></div>
+          <div class="profile-field"><label>Username</label><span>@${_esc(c.username || '—')}</span></div>
+          <div class="profile-field"><label>Email address</label><span>${_esc(c.email || '—')}</span></div>
+          <div class="profile-field"><label>Member since</label><span>${_esc(c.joined || '—')}</span></div>
         </div>
       </div>
 
-      <!-- Order history -->
       <div class="account-card">
         <h2><i data-lucide="package"></i> Order history</h2>
-        ${ordersHtml}
+        <div class="orders-list">${ordersHtml}</div>
       </div>`;
 
     lucide.createIcons();
