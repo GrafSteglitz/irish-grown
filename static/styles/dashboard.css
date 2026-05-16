@@ -253,8 +253,8 @@
   color: white;
   box-shadow: 0 24px 64px rgba(0,0,0,0.55);
   margin: 0;
-  width: 460px;
-  max-width: 90vw;
+  width: 680px;
+  max-width: 92vw;
   max-height: calc(100vh - 2rem);
   overflow-y: auto;
 }
@@ -307,7 +307,7 @@
 .form-group input[type="file"] { cursor: pointer; }
 .allergen-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   margin-top: 4px;
 }
@@ -403,6 +403,10 @@
     gap: 6px;
     max-height: 220px;
     overflow-y: auto;
+}
+.library-results {
+    grid-template-columns: repeat(4, 1fr);
+    max-height: 300px;
 }
 .stock-results::-webkit-scrollbar { width: 4px; }
 .stock-results::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }

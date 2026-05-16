@@ -56,15 +56,22 @@ Featured products (public)
 Reviews
   POST  /api/reviews
 
+Producer image library
+  GET   /api/producer/library-images
+
 Admin
   GET   /api/admin/analytics
 """
 
+import io
 import os
 import re
 import uuid
 from datetime import datetime, date
 from functools import wraps
+from pathlib import Path
+
+from PIL import Image as _PilImage
 
 import psycopg2.extras
 import requests as http_requests
@@ -161,6 +168,17 @@ def _require_admin(f):
             return jsonify({"status": "error", "message": "Admin access required"}), 403
         return f(*args, **kwargs)
     return _wrap
+
+
+def _pil_crop(img: "_PilImage.Image", w: int, h: int) -> "_PilImage.Image":
+    """Scale-then-center-crop to exact (w × h) pixels."""
+    sw, sh = img.size
+    scale  = max(w / sw, h / sh)
+    nw, nh = round(sw * scale), round(sh * scale)
+    img    = img.resize((nw, nh), _PilImage.LANCZOS)
+    left   = (nw - w) // 2
+    top    = (nh - h) // 2
+    return img.crop((left, top, left + w, top + h))
 
 
 def _allowed_image(filename: str, content_type: str) -> bool:
@@ -910,11 +928,10 @@ def _download_unsplash_photo(download_location: str, photo_id: str) -> str | Non
 @api.route("/products/add", methods=["POST"])
 @_require_login
 def add_product():
-    file        = request.files.get("image")
-    stock_photo = request.form.get("stock_photo_url", "").strip()
-    stock_dl    = request.form.get("stock_photo_download_location", "").strip()
-    stock_id    = request.form.get("stock_photo_id", "").strip()
-    image_path  = None
+    file       = request.files.get("image")
+    image_path = None
+
+    library_img = request.form.get("library_image_path", "").strip()
 
     if file and file.filename:
         if not _allowed_image(file.filename, file.content_type or ""):
@@ -922,16 +939,21 @@ def add_product():
         content = file.read(MAX_UPLOAD_BYTES + 1)
         if len(content) > MAX_UPLOAD_BYTES:
             return jsonify({"status": "error", "message": "File is too large (max 5MB)"}), 413
-        filename = secure_filename(file.filename)
+        try:
+            img = _PilImage.open(io.BytesIO(content)).convert("RGB")
+        except Exception:
+            return jsonify({"status": "error", "message": "Invalid or unreadable image file"}), 400
+        stem = uuid.uuid4().hex
         os.makedirs(PRODUCTS_IMG_FOLDER, exist_ok=True)
-        save_path = os.path.join(PRODUCTS_IMG_FOLDER, filename)
-        with open(save_path, "wb") as f:
-            f.write(content)
-        image_path = f"img/products/{filename}"
-    elif stock_photo and stock_dl and stock_id:
-        image_path = _download_unsplash_photo(stock_dl, stock_id)
-        if not image_path:
-            return jsonify({"status": "error", "message": "Failed to download stock photo. Please try again or upload your own."}), 502
+        _pil_crop(img, 800, 600).save(
+            os.path.join(PRODUCTS_IMG_FOLDER, f"{stem}.webp"), "WEBP", quality=85, method=6)
+        _pil_crop(img, 320, 320).save(
+            os.path.join(PRODUCTS_IMG_FOLDER, f"{stem}_sm.webp"), "WEBP", quality=85, method=6)
+        image_path = f"img/products/{stem}.webp"
+    elif library_img:
+        if not library_img.startswith("img/products/") or ".." in library_img:
+            return jsonify({"status": "error", "message": "Invalid library image"}), 400
+        image_path = library_img
 
     name        = request.form.get("name",        "")[:200]
     description = request.form.get("description", "")[:1000]
@@ -942,7 +964,7 @@ def add_product():
     username    = session.get("username")
 
     if not image_path:
-        return jsonify({"status": "error", "message": "A product photo is required. Please upload one or choose a stock image."}), 400
+        return jsonify({"status": "error", "message": "A product photo is required. Please upload one or choose a library image."}), 400
 
     if not category:
         return jsonify({"status": "error", "message": "Please select a product category"}), 400
@@ -1399,6 +1421,26 @@ def update_product_delivery():
                 )
 
     return jsonify({"status": "success"})
+
+# ── Producer image library ────────────────────────────────────────────────────
+
+@api.route("/producer/library-images", methods=["GET"])
+@_require_producer
+def library_images():
+    folder = Path(PRODUCTS_IMG_FOLDER)
+    if not folder.exists():
+        return jsonify({"images": []})
+    images = [
+        {
+            "path": f"img/products/{p.name}",
+            "url":  f"/static/img/products/{p.name}",
+            "name": p.stem.replace("_", " ").title(),
+        }
+        for p in sorted(folder.iterdir())
+        if p.suffix.lower() == ".webp" and not p.stem.endswith("_sm")
+    ]
+    return jsonify({"images": images})
+
 
 # ── Featured products ─────────────────────────────────────────────────────────
 
