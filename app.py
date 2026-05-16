@@ -29,6 +29,22 @@ limiter.init_app(app)
 app.register_blueprint(api_blueprint)
 csrf.exempt(api_blueprint)
 
+# ── Image-server asset URLs ───────────────────────────────────────────────────
+# Populated by migrate_images.py — set BACKGROUND_IMAGE_ID and FALLBACK_IMAGE_ID
+# in .env after running the migration.
+_IMAGE_SERVER_URL = os.getenv("IMAGE_SERVER_URL", "http://localhost:3001")
+_BACKGROUND_ID    = os.getenv("BACKGROUND_IMAGE_ID", "")
+_FALLBACK_ID      = os.getenv("FALLBACK_IMAGE_ID", "")
+
+@app.context_processor
+def _image_globals():
+    bg  = f"{_IMAGE_SERVER_URL}/images/{_BACKGROUND_ID}" if _BACKGROUND_ID else None
+    fb  = f"{_IMAGE_SERVER_URL}/images/{_FALLBACK_ID}"   if _FALLBACK_ID   else None
+    return {
+        "background_image_url": bg,
+        "fallback_image_url":   fb,
+    }
+
 # ── Auth guards (page routes only) ────────────────────────────────────────────
 def _producer_required(f):
     from functools import wraps
