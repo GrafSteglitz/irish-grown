@@ -150,8 +150,9 @@ function statusBadge(status) {
 function itemsHtml(items, orderStatus) {
   if (!items || !items.length) return '<p class="no-items">No item details available.</p>';
   return items.map(item => {
-    const img = item.image_path
-      ? `<img src="/static/${_esc(item.image_path)}" alt="${_esc(item.name)}" class="order-item-thumb">`
+    const imgSrc = item.image_url || (item.image_path ? `/static/${item.image_path}` : '');
+    const img = imgSrc
+      ? `<img src="${_esc(imgSrc)}" alt="${_esc(item.name)}" class="order-item-thumb">`
       : `<div class="order-item-thumb order-item-no-img"></div>`;
     let reviewAction = '';
     if (orderStatus === 'delivered' && item.product_id) {

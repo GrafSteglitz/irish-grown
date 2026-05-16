@@ -173,8 +173,9 @@ Irish Grown – Fresh from Ireland's Finest Producers
           return;
         }
         track.innerHTML = products.map(p => {
-          const img = p.image_path
-            ? `<img src="/static/${p.image_path}" alt="${p.name}">`
+          const imgSrc = p.image_url || (p.image_path ? `/static/${p.image_path}` : '');
+          const img = imgSrc
+            ? `<img src="${imgSrc}" alt="${p.name}">`
             : `<div class="product-card-no-img"><i data-lucide="image-off"></i></div>`;
           const location = p.distance_km != null
             ? `${p.distance_km} km away`
