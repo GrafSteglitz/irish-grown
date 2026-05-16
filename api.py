@@ -1025,6 +1025,76 @@ def add_product():
     }), 200
 
 
+@api.route("/products/edit", methods=["POST"])
+@_require_login
+def edit_product():
+    file      = request.files.get("image")
+    new_image = None
+
+    library_img = request.form.get("library_image_path", "").strip()
+
+    if file and file.filename:
+        if not _allowed_image(file.filename, file.content_type or ""):
+            return jsonify({"status": "error", "message": "Invalid file type."}), 400
+        content = file.read(MAX_UPLOAD_BYTES + 1)
+        if len(content) > MAX_UPLOAD_BYTES:
+            return jsonify({"status": "error", "message": "File is too large (max 5MB)"}), 413
+        new_image = _upload_to_image_server(
+            content,
+            file.filename,
+            file.content_type or "image/jpeg",
+            tags=["products"],
+            directory="products",
+        )
+        if not new_image:
+            return jsonify({"status": "error", "message": "Image upload failed."}), 502
+    elif library_img:
+        if "/" not in library_img:
+            if not re.match(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', library_img):
+                return jsonify({"status": "error", "message": "Invalid library image"}), 400
+            new_image = library_img
+        else:
+            if not library_img.startswith("img/products/") or ".." in library_img:
+                return jsonify({"status": "error", "message": "Invalid library image"}), 400
+            new_image = library_img
+
+    product_id  = request.form.get("product_id", "").strip()
+    name        = request.form.get("name", "")[:200]
+    description = request.form.get("description", "")[:1000]
+    price       = float(request.form.get("price", "0") or 0)
+    stock       = int(request.form.get("stock", "0") or 0)
+    category    = request.form.get("category", "") or None
+    allergens   = [a for a in request.form.getlist("allergens") if a in _VALID_ALLERGENS]
+    username    = session.get("username")
+
+    if not product_id or not name or not category:
+        return jsonify({"status": "error", "message": "Missing required fields"}), 400
+
+    if new_image:
+        updated = db_fetchone(
+            """UPDATE products SET name=%s, description=%s, price=%s, stock=%s,
+                  category=%s, allergens=%s, image_path=%s
+               WHERE id=%s::UUID
+                 AND producer_id=(SELECT id FROM producers WHERE username=%s)
+               RETURNING id""",
+            (name, description or None, price, stock, category, allergens, new_image, product_id, username)
+        )
+    else:
+        updated = db_fetchone(
+            """UPDATE products SET name=%s, description=%s, price=%s, stock=%s,
+                  category=%s, allergens=%s
+               WHERE id=%s::UUID
+                 AND producer_id=(SELECT id FROM producers WHERE username=%s)
+               RETURNING id""",
+            (name, description or None, price, stock, category, allergens, product_id, username)
+        )
+
+    if not updated:
+        return jsonify({"status": "error", "message": "Product not found or access denied"}), 404
+
+    return jsonify({"status": "success", "message": "Product updated successfully"}), 200
+
+
 @api.route("/products/update-stock", methods=["POST"])
 @_require_login
 def update_stock():

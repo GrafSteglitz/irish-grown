@@ -474,7 +474,14 @@ Irish Grown – Producer Portal
       <div id="products" class="tab-content">
         <h3 class="tab-section-title">Your Products</h3>
         <p class="tab-section-sub">Edit stock levels and delivery methods, then click Save on each row.</p>
-        <button id="refresh-products" class="refresh-btn"><i data-lucide="refresh-cw"></i> Refresh Stock</button>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+          <button id="refresh-products" class="refresh-btn" style="margin:0;"><i data-lucide="refresh-cw"></i> Refresh Stock</button>
+          <div style="position:relative;flex:1;min-width:180px;max-width:340px;">
+            <i data-lucide="search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;opacity:0.5;pointer-events:none;"></i>
+            <input id="product-search-filter" type="text" placeholder="Filter products…"
+              style="width:100%;padding:8px 10px 8px 32px;background:rgba(255,255,255,0.08);border:1.5px solid rgba(255,255,255,0.18);border-radius:9px;color:white;font-family:inherit;font-size:0.88rem;outline:none;box-sizing:border-box;">
+          </div>
+        </div>
         <table id="product-table" class="dashboard-table">
           <thead>
             <tr>
@@ -482,6 +489,7 @@ Irish Grown – Producer Portal
               <th>Product Name</th>
               <th>Stock Level</th>
               <th>Delivery Methods</th>
+              <th></th>
             </tr>
           </thead>
           <tbody></tbody>
@@ -731,15 +739,104 @@ Irish Grown – Producer Portal
   </div>
 </div>
 
-<!-- Product search -->
-<div class="bevel-box search-section">
-  <h2 style="margin-bottom: 6px;">Search Products</h2>
-  <p class="search-subtext">Find any product in the catalogue</p>
-  <form autocomplete="off" class="search-form" action="">
-    <span class="search-icon-wrap"><i data-lucide="search"></i></span>
-    <input id="product-search" class="disappearing" type="text" value="Search for a product..." />
-    <button type="submit" class="search-go-btn">Search</button>
-  </form>
+<!-- Edit Product Modal -->
+<div id="editProductModal" class="modal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2><i data-lucide="pencil"></i> Edit Product</h2>
+      <span class="close-edit-modal">&times;</span>
+    </div>
+    <form id="edit-product-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="product_id" id="edit-product-id">
+      <div class="form-group">
+        <label for="edit-product-name">Product Name</label>
+        <input type="text" id="edit-product-name" name="name" placeholder="e.g. Free-range Eggs" required>
+      </div>
+      <div class="form-group">
+        <label for="edit-product-category">Category</label>
+        <select id="edit-product-category" name="category" required>
+          <option value="" disabled>Select a category…</option>
+          <option>Dairy &amp; Eggs</option>
+          <option>Meat &amp; Poultry</option>
+          <option>Fish &amp; Seafood</option>
+          <option>Fruit &amp; Vegetables</option>
+          <option>Baked Goods</option>
+          <option>Preserves &amp; Jams</option>
+          <option>Honey &amp; Bee Products</option>
+          <option>Drinks &amp; Beverages</option>
+          <option>Herbs &amp; Spices</option>
+          <option>Grains &amp; Pulses</option>
+          <option>Ready Meals &amp; Sauces</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="edit-product-price">Price (€)</label>
+        <input type="number" id="edit-product-price" name="price" min="0" step="0.01" placeholder="0.00">
+      </div>
+      <div class="form-group">
+        <label>Product Photo <span style="opacity:0.5;font-size:0.75rem;text-transform:none;">(leave blank to keep current)</span></label>
+        <div id="edit-current-image-wrap" style="margin-bottom:8px;display:none;">
+          <img id="edit-current-image" src="" alt="Current image" style="width:80px;height:80px;object-fit:cover;border-radius:8px;border:1px solid rgba(255,255,255,0.2);">
+          <span style="font-size:0.78rem;opacity:0.6;margin-left:8px;">Current image</span>
+        </div>
+        <div class="photo-picker">
+          <div class="photo-picker-tabs">
+            <button type="button" class="edit-photo-tab active" data-panel="edit-upload-panel">
+              <i data-lucide="upload"></i> Upload
+            </button>
+            <button type="button" class="edit-photo-tab" data-panel="edit-library-panel">
+              <i data-lucide="images"></i> Library
+            </button>
+          </div>
+          <div class="photo-picker-panel active" id="edit-upload-panel">
+            <input type="file" id="edit-product-image" name="image" accept="image/*">
+          </div>
+          <div class="photo-picker-panel" id="edit-library-panel">
+            <div id="edit-library-results" class="stock-results library-results"></div>
+            <div id="edit-library-selected-preview" class="stock-selected-preview" style="display:none">
+              <img id="edit-library-preview-img" src="" alt="">
+              <div class="stock-preview-meta">
+                <span id="edit-library-preview-name"></span>
+                <button type="button" id="edit-library-clear-btn"><i data-lucide="x"></i> Clear</button>
+              </div>
+            </div>
+          </div>
+          <input type="hidden" name="library_image_path" id="edit-library-image-path">
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="edit-product-description">Description</label>
+        <textarea id="edit-product-description" name="description" rows="3" placeholder="Describe your product..."></textarea>
+      </div>
+      <div class="form-group">
+        <label for="edit-product-stock">Stock Level</label>
+        <input type="number" id="edit-product-stock" name="stock" value="0" min="0">
+      </div>
+      <div class="form-group">
+        <label>Allergens present <span style="opacity:0.5;font-size:0.75rem;text-transform:none;letter-spacing:0;">(tick all that apply)</span></label>
+        <div class="allergen-grid">
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="gluten"> Cereals / Gluten</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="milk"> Milk</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="eggs"> Eggs</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="nuts"> Tree Nuts</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="peanuts"> Peanuts</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="soybeans"> Soybeans</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="fish"> Fish</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="crustaceans"> Crustaceans</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="molluscs"> Molluscs</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="celery"> Celery</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="mustard"> Mustard</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="sesame"> Sesame</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="sulphites"> Sulphites</label>
+          <label class="allergen-check"><input type="checkbox" name="allergens" value="lupin"> Lupin</label>
+        </div>
+      </div>
+      <div id="edit-product-error" style="font-size:0.82rem;color:#ff8080;min-height:16px;margin-bottom:6px;"></div>
+      <button type="submit" class="submit-btn" id="edit-submit-btn">Save Changes</button>
+    </form>
+  </div>
 </div>
 
 {% endblock %}
