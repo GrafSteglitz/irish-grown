@@ -673,8 +673,8 @@ Irish Grown – Producer Portal
             <button type="button" class="photo-tab active" data-panel="upload-panel">
               <i data-lucide="upload"></i> Upload
             </button>
-            <button type="button" class="photo-tab" data-panel="stock-panel">
-              <i data-lucide="images"></i> Stock Photo
+            <button type="button" class="photo-tab" data-panel="library-panel">
+              <i data-lucide="images"></i> Library
             </button>
           </div>
 
@@ -682,24 +682,18 @@ Irish Grown – Producer Portal
             <input type="file" id="product-image" name="image" accept="image/*">
           </div>
 
-          <div class="photo-picker-panel" id="stock-panel">
-            <div class="stock-search-row">
-              <input type="text" id="stock-search-input" placeholder="Search e.g. fresh eggs, honey…" autocomplete="off">
-              <button type="button" id="stock-search-btn"><i data-lucide="search"></i></button>
-            </div>
-            <div id="stock-results" class="stock-results"></div>
-            <div id="stock-selected-preview" class="stock-selected-preview" style="display:none">
-              <img id="stock-preview-img" src="" alt="">
+          <div class="photo-picker-panel" id="library-panel">
+            <div id="library-results" class="stock-results library-results"></div>
+            <div id="library-selected-preview" class="stock-selected-preview" style="display:none">
+              <img id="library-preview-img" src="" alt="">
               <div class="stock-preview-meta">
-                <span id="stock-preview-author"></span>
-                <button type="button" id="stock-clear-btn"><i data-lucide="x"></i> Clear</button>
+                <span id="library-preview-name"></span>
+                <button type="button" id="library-clear-btn"><i data-lucide="x"></i> Clear</button>
               </div>
             </div>
           </div>
 
-          <input type="hidden" name="stock_photo_url" id="stock-photo-url">
-          <input type="hidden" name="stock_photo_download_location" id="stock-photo-dl">
-          <input type="hidden" name="stock_photo_id" id="stock-photo-id">
+          <input type="hidden" name="library_image_path" id="library-image-path">
           <p class="photo-required-msg" id="photo-required-msg" style="display:none">
             <i data-lucide="alert-circle"></i> A photo is required.
           </p>

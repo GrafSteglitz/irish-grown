@@ -56,15 +56,20 @@ Featured products (public)
 Reviews
   POST  /api/reviews
 
+Producer image library
+  GET   /api/producer/library-images
+
 Admin
   GET   /api/admin/analytics
 """
 
+import io
 import os
 import re
 import uuid
 from datetime import datetime, date
 from functools import wraps
+from pathlib import Path
 
 import psycopg2.extras
 import requests as http_requests
@@ -89,6 +94,7 @@ UPLOAD_FOLDER       = "static"
 PRODUCTS_IMG_FOLDER = os.path.join("static", "img", "products")
 UNSPLASH_ACCESS_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "")
 PDF_UPLOAD_FOLDER  = os.path.join("static", "producer_docs")
+IMAGE_SERVER_URL    = os.getenv("IMAGE_SERVER_URL", "http://localhost:3001")
 
 # EU 14 mandatory declarable allergens
 _VALID_ALLERGENS = {
@@ -161,6 +167,54 @@ def _require_admin(f):
             return jsonify({"status": "error", "message": "Admin access required"}), 403
         return f(*args, **kwargs)
     return _wrap
+
+
+def _image_url(image_path: str | None) -> str:
+    """Return the public URL for an image path stored in the DB.
+
+    Paths that contain no slash are image-server UUIDs; anything else is a
+    legacy static file served directly by Flask.
+    """
+    if not image_path:
+        return ""
+    if "/" not in image_path:
+        return f"{IMAGE_SERVER_URL}/images/{image_path}"
+    return f"/static/{image_path}"
+
+
+def _upload_to_image_server(data: bytes, filename: str, content_type: str,
+                             tags: list[str] | None = None,
+                             directory: str | None = None) -> str | None:
+    """POST raw bytes to the Rust image server, return the image UUID or None."""
+    try:
+        resp = http_requests.post(
+            f"{IMAGE_SERVER_URL}/images",
+            files={"image": (filename, data, content_type)},
+            timeout=15,
+        )
+        resp.raise_for_status()
+        image_id = resp.json()["id"]
+    except Exception:
+        return None
+
+    if tags:
+        try:
+            http_requests.post(
+                f"{IMAGE_SERVER_URL}/images/{image_id}/tags",
+                json={"tags": tags},
+                timeout=5,
+            )
+        except Exception:
+            pass
+
+    if directory:
+        try:
+            http_requests.post(f"{IMAGE_SERVER_URL}/dirs", json={"name": directory}, timeout=5)
+            http_requests.post(f"{IMAGE_SERVER_URL}/dirs/{directory}/images/{image_id}", timeout=5)
+        except Exception:
+            pass
+
+    return image_id
 
 
 def _allowed_image(filename: str, content_type: str) -> bool:
@@ -446,9 +500,11 @@ def auth_me():
 
 @api.route("/cart/contents", methods=["GET"])
 def cart_contents():
-    cart     = session.get("cart", [])
-    subtotal = sum(item.get("price", 0) * item.get("qty", 1) for item in cart)
-    return jsonify({"items": cart, "subtotal": round(subtotal, 2)})
+    cart = session.get("cart", [])
+    # Ensure image_url is present for all items (handles items stored before this field was added)
+    enriched = [{**item, "image_url": item.get("image_url") or _image_url(item.get("image", ""))} for item in cart]
+    subtotal = sum(item.get("price", 0) * item.get("qty", 1) for item in enriched)
+    return jsonify({"items": enriched, "subtotal": round(subtotal, 2)})
 
 
 @api.route("/cart/add", methods=["POST"])
@@ -549,6 +605,7 @@ def cart_add():
             "price":             float(row["price"]),
             "qty":               qty,
             "image":             row["image_path"] or "",
+            "image_url":         _image_url(row["image_path"] or ""),
             "producer_username": producer_username,
             "producer_name":     row["producer_name"],
             "delivery_methods":  effective_dm,
@@ -874,7 +931,7 @@ def unsplash_search():
 
 
 def _download_unsplash_photo(download_location: str, photo_id: str) -> str | None:
-    """Download an Unsplash photo, save to PRODUCTS_IMG_FOLDER, return relative path."""
+    """Download an Unsplash photo, store in the image server, return its UUID."""
     # Hit the download endpoint so Unsplash can track it (API requirement)
     dl_resp = http_requests.get(
         download_location,
@@ -887,7 +944,7 @@ def _download_unsplash_photo(download_location: str, photo_id: str) -> str | Non
     if not download_url:
         return None
 
-    img_resp = http_requests.get(download_url, timeout=15, stream=True)
+    img_resp = http_requests.get(download_url, timeout=15)
     if not img_resp.ok:
         return None
 
@@ -896,25 +953,22 @@ def _download_unsplash_photo(download_location: str, photo_id: str) -> str | Non
     if ext not in ALLOWED_EXTENSIONS:
         ext = "jpg"
 
-    os.makedirs(PRODUCTS_IMG_FOLDER, exist_ok=True)
-    filename  = f"{photo_id}_{uuid.uuid4().hex[:8]}.{ext}"
-    save_path = os.path.join(PRODUCTS_IMG_FOLDER, filename)
-
-    with open(save_path, "wb") as f:
-        for chunk in img_resp.iter_content(65536):
-            f.write(chunk)
-
-    return f"img/products/{filename}"
+    return _upload_to_image_server(
+        img_resp.content,
+        f"{photo_id}.{ext}",
+        content_type,
+        tags=["products", "unsplash"],
+        directory="products",
+    )
 
 
 @api.route("/products/add", methods=["POST"])
 @_require_login
 def add_product():
-    file        = request.files.get("image")
-    stock_photo = request.form.get("stock_photo_url", "").strip()
-    stock_dl    = request.form.get("stock_photo_download_location", "").strip()
-    stock_id    = request.form.get("stock_photo_id", "").strip()
-    image_path  = None
+    file       = request.files.get("image")
+    image_path = None
+
+    library_img = request.form.get("library_image_path", "").strip()
 
     if file and file.filename:
         if not _allowed_image(file.filename, file.content_type or ""):
@@ -922,16 +976,25 @@ def add_product():
         content = file.read(MAX_UPLOAD_BYTES + 1)
         if len(content) > MAX_UPLOAD_BYTES:
             return jsonify({"status": "error", "message": "File is too large (max 5MB)"}), 413
-        filename = secure_filename(file.filename)
-        os.makedirs(PRODUCTS_IMG_FOLDER, exist_ok=True)
-        save_path = os.path.join(PRODUCTS_IMG_FOLDER, filename)
-        with open(save_path, "wb") as f:
-            f.write(content)
-        image_path = f"img/products/{filename}"
-    elif stock_photo and stock_dl and stock_id:
-        image_path = _download_unsplash_photo(stock_dl, stock_id)
+        image_path = _upload_to_image_server(
+            content,
+            file.filename,
+            file.content_type or "image/jpeg",
+            tags=["products"],
+            directory="products",
+        )
         if not image_path:
-            return jsonify({"status": "error", "message": "Failed to download stock photo. Please try again or upload your own."}), 502
+            return jsonify({"status": "error", "message": "Image upload failed. Please try again."}), 502
+    elif library_img:
+        # Accept either a bare UUID (new image-server images) or a legacy static path
+        if "/" not in library_img:
+            if not re.match(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', library_img):
+                return jsonify({"status": "error", "message": "Invalid library image"}), 400
+            image_path = library_img
+        else:
+            if not library_img.startswith("img/products/") or ".." in library_img:
+                return jsonify({"status": "error", "message": "Invalid library image"}), 400
+            image_path = library_img
 
     name        = request.form.get("name",        "")[:200]
     description = request.form.get("description", "")[:1000]
@@ -942,7 +1005,7 @@ def add_product():
     username    = session.get("username")
 
     if not image_path:
-        return jsonify({"status": "error", "message": "A product photo is required. Please upload one or choose a stock image."}), 400
+        return jsonify({"status": "error", "message": "A product photo is required. Please upload one or choose a library image."}), 400
 
     if not category:
         return jsonify({"status": "error", "message": "Please select a product category"}), 400
@@ -957,7 +1020,7 @@ def add_product():
     return jsonify({
         "status":     "success",
         "message":    "Product added successfully",
-        "image_url":  f"/static/{image_path}" if image_path else None,
+        "image_url":  _image_url(image_path) if image_path else None,
         "product_id": str(row["id"]) if row else None,
     }), 200
 
@@ -1007,6 +1070,8 @@ def search():
            LIMIT 50""",
         (f"%{query}%", f"%{query}%")
     )
+    for r in results:
+        r["image_url"] = _image_url(r.get("image", ""))
     return jsonify(results)
 
 # ── Public catalogue data ─────────────────────────────────────────────────────
@@ -1022,6 +1087,8 @@ def get_products():
            JOIN producers pr ON pr.id = p.producer_id
            ORDER BY pr.business_name, p.name"""
     )
+    for r in rows:
+        r["image_url"] = _image_url(r.get("image", ""))
     categories = sorted({r["category"] for r in rows if r.get("category")})
     counties   = sorted({r["producer_county"] for r in rows if r.get("producer_county")})
     return jsonify({"products": rows, "categories": categories, "counties": counties})
@@ -1057,6 +1124,7 @@ def get_markets():
     )
     products_by_producer: dict = {}
     for p in products_rows:
+        p["image_url"] = _image_url(p.get("image", ""))
         products_by_producer.setdefault(p["producer"], []).append(p)
 
     enriched = []
@@ -1114,6 +1182,8 @@ def get_producer_profile(username):
            ORDER BY p.name""",
         (username,)
     )
+    for p in products:
+        p["image_url"] = _image_url(p.get("image", ""))
     return jsonify({"producer": producer, "products": products})
 
 # ── Customer account data ─────────────────────────────────────────────────────
@@ -1155,6 +1225,10 @@ def account_me():
            ORDER BY o.placed_at DESC""",
         (username,)
     )
+
+    for order in orders:
+        for item in order.get("items") or []:
+            item["image_url"] = _image_url(item.get("image_path", ""))
 
     result = dict(customer)
     result["orders"] = orders
@@ -1314,6 +1388,8 @@ def get_producer_products():
            ORDER BY p.name""",
         (username,)
     )
+    for r in rows:
+        r["image_url"] = _image_url(r.get("image", ""))
     return jsonify(rows)
 
 
@@ -1400,6 +1476,29 @@ def update_product_delivery():
 
     return jsonify({"status": "success"})
 
+# ── Producer image library ────────────────────────────────────────────────────
+
+@api.route("/producer/library-images", methods=["GET"])
+@_require_producer
+def library_images():
+    images = []
+    try:
+        resp = http_requests.get(f"{IMAGE_SERVER_URL}/dirs/products", timeout=5)
+        if resp.ok:
+            for img in resp.json().get("images", []):
+                img_id = img["id"]
+                name_tags = [t for t in img.get("tags", []) if t not in ("products", "unsplash")]
+                name = " ".join(name_tags).replace("_", " ").title() or img.get("filename", img_id)
+                images.append({
+                    "path": img_id,
+                    "url":  f"{IMAGE_SERVER_URL}/images/{img_id}?w=320&h=320&fit=cover",
+                    "name": name,
+                })
+    except Exception:
+        pass
+    return jsonify({"images": images})
+
+
 # ── Featured products ─────────────────────────────────────────────────────────
 
 @api.route("/featured-products", methods=["GET"])
@@ -1468,6 +1567,8 @@ def featured_products():
         """,
         (user_lat, user_lat, user_lng, user_lat, limit)
     )
+    for r in rows:
+        r["image_url"] = _image_url(r.get("image_path", ""))
     return jsonify({"products": rows})
 
 
