@@ -1,0 +1,19 @@
+[Unit]
+Description=Irish Grown Image Server
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/srv/irish-grown/image-server
+ExecStart=/srv/irish-grown/image-server/target/release/image-server
+Restart=on-failure
+RestartSec=5
+
+Environment=BIND=127.0.0.1:3001
+Environment=DATA_DIR=/srv/irish-grown/image-server/data
+Environment=LRU_CAPACITY=500
+Environment=RUST_LOG=image_server=info
+
+[Install]
+WantedBy=multi-user.target
