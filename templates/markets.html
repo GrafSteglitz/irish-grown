@@ -144,7 +144,7 @@ function openPanel(marketId) {
     market.attending_producers.forEach(producer => {
       const productCards = producer.products.length > 0
         ? producer.products.map(p => {
-            const imgSrc = p.image ? `/static/${_esc(p.image)}` : '';
+            const imgSrc = p.image_url || (p.image ? `/static/${_esc(p.image)}` : '');
             const stock  = parseInt(p.stock) || 0;
             return `
               <div class="panel-product-card">
