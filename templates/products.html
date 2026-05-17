@@ -93,7 +93,7 @@ function _renderProductCard(p) {
   div.dataset.county   = p.producer_county || '';
   div.innerHTML = `
     <img class="product-card-img"
-         src="/static/${_esc(p.image || '')}"
+         src="${p.image_url || (p.image ? `/static/${_esc(p.image)}` : '')}"
          alt="${_esc(p.name)}"
          onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
     <div class="product-card-img" style="display:none;align-items:center;justify-content:center;aspect-ratio:4/3;background:linear-gradient(135deg,#0a4a22,#0e6b30)"><i data-lucide="image"></i></div>

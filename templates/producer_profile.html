@@ -50,8 +50,9 @@ function _stockBadge(stock) {
 
 function _renderProductTile(p) {
   const stock = parseInt(p.stock) || 0;
-  const imgHtml = p.image
-    ? `<img class="product-tile-img" src="/static/${_escHtml(p.image)}" alt="${_escHtml(p.name)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+  const _imgSrc = p.image_url || (p.image ? `/static/${_escHtml(p.image)}` : '');
+  const imgHtml = _imgSrc
+    ? `<img class="product-tile-img" src="${_imgSrc}" alt="${_escHtml(p.name)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
        <div class="product-tile-img-placeholder" style="display:none"><i data-lucide="image"></i></div>`
     : `<div class="product-tile-img-placeholder"><i data-lucide="image"></i></div>`;
   const footerHtml = stock > 0
