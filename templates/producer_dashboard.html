@@ -65,6 +65,9 @@ Irish Grown – Producer Portal
           const minStr    = c.min_order ? '€' + parseFloat(c.min_order).toFixed(2) : '—';
           const maxStr    = c.max_uses  ? `${c.uses || 0} / ${c.max_uses}` : (c.uses || 0) + ' / ∞';
           const expStr    = c.expiry    ? c.expiry : '—';
+          const autoHtml = c.auto_apply
+            ? '<span class="status-badge status-completed">Yes</span>'
+            : '<span style="opacity:0.4;font-size:0.82rem;">No</span>';
           return `<tr>
             <td><strong style="letter-spacing:0.5px;">${_escHtml(c.code)}</strong></td>
             <td>${c.type === 'percent' ? 'Percentage' : 'Fixed €'}</td>
@@ -72,6 +75,7 @@ Irish Grown – Producer Portal
             <td>${minStr}</td>
             <td>${maxStr}</td>
             <td>${expStr}</td>
+            <td>${autoHtml}</td>
             <td>${statusHtml}</td>
             <td>
               <button class="refresh-btn" style="margin:0;padding:6px 12px;font-size:0.78rem;border-radius:8px;"
@@ -103,15 +107,21 @@ Irish Grown – Producer Portal
       else alert(data.message || 'Could not delete coupon.');
     };
 
+    document.getElementById('coup-type')?.addEventListener('change', function () {
+      document.getElementById('coup-amount-label').textContent =
+        this.value === 'percent' ? 'Percentage' : 'Amount';
+    });
+
     document.getElementById('coupon-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const msgEl  = document.getElementById('coupon-form-msg');
-      const code   = document.getElementById('coup-code').value.trim().toUpperCase();
-      const type   = document.getElementById('coup-type').value;
-      const amount = parseFloat(document.getElementById('coup-amount').value);
-      const min    = parseFloat(document.getElementById('coup-min').value) || 0;
-      const maxU   = document.getElementById('coup-max-uses').value ? parseInt(document.getElementById('coup-max-uses').value) : null;
-      const expiry = document.getElementById('coup-expiry').value || null;
+      const msgEl     = document.getElementById('coupon-form-msg');
+      const code      = document.getElementById('coup-code').value.trim().toUpperCase();
+      const type      = document.getElementById('coup-type').value;
+      const amount    = parseFloat(document.getElementById('coup-amount').value);
+      const min       = parseFloat(document.getElementById('coup-min').value) || 0;
+      const maxU      = document.getElementById('coup-max-uses').value ? parseInt(document.getElementById('coup-max-uses').value) : null;
+      const expiry    = document.getElementById('coup-expiry').value || null;
+      const autoApply = document.getElementById('coup-auto-apply').checked;
 
       if (!code || !amount) { msgEl.textContent = 'Code and amount are required.'; msgEl.style.color = '#ff8080'; return; }
       if (type === 'percent' && (amount <= 0 || amount > 100)) { msgEl.textContent = 'Percentage must be 1–100.'; msgEl.style.color = '#ff8080'; return; }
@@ -121,13 +131,14 @@ Irish Grown – Producer Portal
         const res  = await fetch('/api/coupons/create', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-          body: JSON.stringify({ code, type, amount, min_order: min, max_uses: maxU, expiry })
+          body: JSON.stringify({ code, type, amount, min_order: min, max_uses: maxU, expiry, auto_apply: autoApply })
         });
         const data = await res.json();
         if (data.status === 'success') {
           msgEl.textContent = '✓ Coupon created!';
           msgEl.style.color = '#4cd98a';
           document.getElementById('coupon-form').reset();
+          document.getElementById('coup-amount-label').textContent = 'Percentage';
           loadCoupons();
         } else {
           msgEl.textContent = data.message || 'Failed to create coupon.';
@@ -518,7 +529,7 @@ Irish Grown – Producer Portal
                 </select>
               </div>
               <div class="form-group" style="margin:0!important;">
-                <label>Amount</label>
+                <label id="coup-amount-label">Percentage</label>
                 <input type="number" id="coup-amount" placeholder="e.g. 10" min="0.01" step="0.01" required>
               </div>
               <div class="form-group" style="margin:0!important;">
@@ -534,6 +545,10 @@ Irish Grown – Producer Portal
                 <input type="date" id="coup-expiry">
               </div>
             </div>
+            <label class="settings-check" style="margin:4px 0 10px;font-size:0.85rem;">
+              <input type="checkbox" id="coup-auto-apply">
+              <span>Auto-apply at checkout <em style="opacity:0.5;font-size:0.78rem;">— applied automatically if the customer is eligible (no code needed)</em></span>
+            </label>
             <div id="coupon-form-msg" style="font-size:0.82rem;margin:0 0 10px;min-height:18px;"></div>
             <button type="submit" class="action-btn green" style="margin:0;">
               <i data-lucide="plus-circle"></i> Create Coupon
@@ -553,6 +568,7 @@ Irish Grown – Producer Portal
               <th>Min Order</th>
               <th>Uses</th>
               <th>Expiry</th>
+              <th>Auto-apply</th>
               <th>Status</th>
               <th></th>
             </tr>
