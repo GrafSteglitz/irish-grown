@@ -471,6 +471,10 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
             errEl.textContent = '';
             try {
                 const res  = await fetch('/api/products/edit', { method: 'POST', body: formData });
+                if (res.status === 413) {
+                    errEl.textContent = 'File is too large — please use an image under 5 MB.';
+                    return;
+                }
                 const data = await res.json();
                 if (res.ok) {
                     closeEditModal();
