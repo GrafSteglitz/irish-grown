@@ -82,7 +82,26 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
         { key: 'producer_delivery', label: 'Delivery' },
     ];
 
+    let _allProducts = [];
+
+    function renderProductRows(products) {
+        const tableBody = document.querySelector('#product-table tbody');
+        if (!tableBody) return;
+        tableBody.innerHTML = '';
+        products.forEach(p => tableBody.insertAdjacentHTML('beforeend', productRowBuilder(p)));
+        attachStockUpdateListeners();
+    }
+
+    function applyProductFilter() {
+        const q = (document.getElementById('product-search-filter')?.value || '').toLowerCase().trim();
+        const filtered = q ? _allProducts.filter(p => p.name.toLowerCase().includes(q)) : _allProducts;
+        renderProductRows(filtered);
+    }
+
+    document.getElementById('product-search-filter')?.addEventListener('input', applyProductFilter);
+
     const productRowBuilder = (p) => {
+        const imgSrc = p.image_url || (p.image && p.image.startsWith('http') ? p.image : (p.image ? '/static/' + p.image : ''));
         const dm = p.delivery_methods || [];
         const checksHtml = DELIVERY_OPTS.map(o => `
             <label style="display:flex;align-items:center;gap:5px;font-size:0.75rem;cursor:pointer;white-space:nowrap;margin:0;">
@@ -92,7 +111,7 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
             </label>
         `).join('');
         return `<tr>
-            <td><img src="${p.image && p.image.startsWith('http') ? p.image : '/static/' + (p.image || '')}" alt="${p.name}" class="product-thumb" onerror="this.style.display='none'"></td>
+            <td><img src="${imgSrc}" alt="${p.name}" class="product-thumb" onerror="this.style.display='none'"></td>
             <td>${p.name}</td>
             <td>
                 <input type="number" class="stock-input" data-id="${p.id}" value="${p.stock}" min="0">
@@ -108,6 +127,13 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
                     <span class="product-save-msg" data-product-id="${p.id}"
                           style="font-size:0.72rem;min-height:14px;"></span>
                 </div>
+            </td>
+            <td>
+                <button class="edit-product-btn refresh-btn" data-product-id="${p.id}"
+                        style="margin:0;padding:6px 12px;font-size:0.78rem;border-radius:8px;"
+                        title="Edit product">
+                    <i data-lucide="pencil"></i>
+                </button>
             </td>
         </tr>`;
     };
@@ -158,14 +184,32 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
             });
         });
 
+        document.querySelectorAll('.edit-product-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const pid = btn.dataset.productId;
+                const product = _allProducts.find(p => String(p.id) === String(pid));
+                if (product) openEditModal(product);
+            });
+        });
+
         lucide.createIcons();
     }
 
-    const refreshProducts = () => fetchAndPopulate(
-        productsUrl, '#product-table', productRowBuilder,
-        (data) => data.filter(p => p.producer === username),
-        (data) => updateStat('stat-products', data.length)
-    );
+    async function refreshProducts() {
+        const tableBody = document.querySelector('#product-table tbody');
+        if (tableBody) tableBody.style.opacity = '0.5';
+        try {
+            const res  = await fetch(productsUrl + "?v=" + new Date().getTime());
+            const data = await res.json();
+            _allProducts = data.filter(p => p.producer === username);
+            updateStat('stat-products', _allProducts.length);
+            applyProductFilter();
+        } catch {
+            if (tableBody) tableBody.innerHTML = '<tr><td colspan="5" style="text-align:center;opacity:0.6;">Error loading products.</td></tr>';
+        } finally {
+            if (tableBody) tableBody.style.opacity = '1';
+        }
+    }
     document.getElementById('refresh-products')?.addEventListener('click', refreshProducts);
     refreshProducts();
     setInterval(refreshProducts, 60000);
@@ -298,6 +342,147 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
                 alert("An error occurred while creating the product.");
             } finally {
                 if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Create Product'; }
+            }
+        };
+    }
+
+    // ── Edit Product Modal ────────────────────────────────────────
+    const editModal    = document.getElementById('editProductModal');
+    const closeEditBtn = document.querySelector('.close-edit-modal');
+    const editForm     = document.getElementById('edit-product-form');
+
+    function openEditModal(p) {
+        if (!editModal) return;
+        document.getElementById('edit-product-id').value          = p.id;
+        document.getElementById('edit-product-name').value        = p.name || '';
+        document.getElementById('edit-product-description').value = p.description || '';
+        document.getElementById('edit-product-stock').value       = p.stock ?? 0;
+        document.getElementById('edit-product-price').value       = p.price != null ? Number(p.price).toFixed(2) : '0.00';
+
+        const catSel = document.getElementById('edit-product-category');
+        for (const opt of catSel.options) opt.selected = (opt.value === p.category);
+
+        const imgSrc = p.image_url || (p.image && p.image.startsWith('http') ? p.image : (p.image ? '/static/' + p.image : ''));
+        const imgWrap = document.getElementById('edit-current-image-wrap');
+        if (imgSrc) {
+            document.getElementById('edit-current-image').src = imgSrc;
+            imgWrap.style.display = 'block';
+        } else {
+            imgWrap.style.display = 'none';
+        }
+
+        const allergens = p.allergens || [];
+        editForm.querySelectorAll('input[name="allergens"]').forEach(cb => {
+            cb.checked = allergens.includes(cb.value);
+        });
+
+        resetEditPhotoPicker();
+        document.getElementById('edit-product-error').textContent = '';
+
+        editModal.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeEditModal() {
+        if (!editModal) return;
+        editModal.style.display = 'none';
+        document.body.style.overflow = '';
+        resetEditPhotoPicker();
+    }
+
+    if (closeEditBtn) closeEditBtn.onclick = closeEditModal;
+    window.addEventListener('click', e => { if (e.target === editModal) closeEditModal(); });
+
+    // Edit photo picker tabs
+    document.querySelectorAll('.edit-photo-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('.edit-photo-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('#editProductModal .photo-picker-panel').forEach(p => p.classList.remove('active'));
+            tab.classList.add('active');
+            document.getElementById(tab.dataset.panel)?.classList.add('active');
+            if (tab.dataset.panel === 'edit-library-panel') {
+                const res = document.getElementById('edit-library-results');
+                if (!res.children.length) loadEditLibraryImages();
+            }
+        });
+    });
+
+    async function loadEditLibraryImages() {
+        const res = document.getElementById('edit-library-results');
+        res.innerHTML = '<div class="stock-searching">Loading…</div>';
+        try {
+            const r    = await fetch('/api/producer/library-images');
+            const data = await r.json();
+            res.innerHTML = '';
+            if (!data.images?.length) { res.innerHTML = '<p class="stock-no-results">No library images.</p>'; return; }
+            data.images.forEach(image => {
+                const img     = document.createElement('img');
+                img.src       = image.url;
+                img.alt       = image.name;
+                img.className = 'stock-thumb';
+                img.title     = image.name;
+                img.addEventListener('click', () => selectEditLibraryImage(image));
+                res.appendChild(img);
+            });
+        } catch {
+            document.getElementById('edit-library-results').innerHTML = '<p class="stock-no-results">Failed to load.</p>';
+        }
+    }
+
+    function selectEditLibraryImage(image) {
+        document.getElementById('edit-library-image-path').value       = image.path;
+        document.getElementById('edit-library-preview-img').src        = image.url;
+        document.getElementById('edit-library-preview-img').alt        = image.name;
+        document.getElementById('edit-library-preview-name').textContent = image.name;
+        document.getElementById('edit-library-results').style.display  = 'none';
+        document.getElementById('edit-library-selected-preview').style.display = 'flex';
+    }
+
+    function clearEditLibraryImage() {
+        document.getElementById('edit-library-image-path').value = '';
+        document.getElementById('edit-library-selected-preview').style.display = 'none';
+        document.getElementById('edit-library-results').style.display = '';
+    }
+
+    function resetEditPhotoPicker() {
+        clearEditLibraryImage();
+        document.getElementById('edit-library-results').innerHTML = '';
+        document.querySelectorAll('.edit-photo-tab').forEach((t, i) => t.classList.toggle('active', i === 0));
+        document.querySelectorAll('#editProductModal .photo-picker-panel').forEach((p, i) => p.classList.toggle('active', i === 0));
+        const fileInput = document.getElementById('edit-product-image');
+        if (fileInput) fileInput.value = '';
+    }
+
+    document.getElementById('edit-library-clear-btn')?.addEventListener('click', clearEditLibraryImage);
+
+    if (editForm) {
+        editForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const errEl   = document.getElementById('edit-product-error');
+            const submitBtn = document.getElementById('edit-submit-btn');
+            const formData = new FormData(editForm);
+            const imageFile = formData.get('image');
+            if (imageFile && imageFile.size > 5 * 1024 * 1024) {
+                errEl.textContent = 'File is too large (max 5MB).';
+                return;
+            }
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Saving…';
+            errEl.textContent = '';
+            try {
+                const res  = await fetch('/api/products/edit', { method: 'POST', body: formData });
+                const data = await res.json();
+                if (res.ok) {
+                    closeEditModal();
+                    refreshProducts();
+                } else {
+                    errEl.textContent = data.message || 'Something went wrong.';
+                }
+            } catch {
+                errEl.textContent = 'Network error — please try again.';
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Save Changes';
             }
         };
     }
