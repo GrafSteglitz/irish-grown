@@ -57,7 +57,7 @@ function _renderProductTile(p) {
     : `<div class="product-tile-img-placeholder"><i data-lucide="image"></i></div>`;
   const footerHtml = stock > 0
     ? `<input class="qty-input" type="number" value="1" min="1" max="${stock}" id="qty-${p.id}" />
-       <button class="add-cart-btn" onclick="addToCart(${p.id}, 'qty-${p.id}', this)">
+       <button class="add-cart-btn" onclick="addToCart('${p.id}', 'qty-${p.id}', this)">
          <i data-lucide="shopping-basket"></i> Add to Cart
        </button>`
     : `<button class="add-cart-btn" disabled style="flex:1">Out of Stock</button>`;
