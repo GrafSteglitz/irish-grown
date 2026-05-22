@@ -233,92 +233,104 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
     if (closeBtn) closeBtn.onclick = closeModal;
     window.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
 
-    // ── Photo picker ──────────────────────────────────────────────
-    const libraryResults  = document.getElementById('library-results');
-    const libraryPreview  = document.getElementById('library-selected-preview');
-    const libraryPreviewImg  = document.getElementById('library-preview-img');
-    const libraryPreviewName = document.getElementById('library-preview-name');
-    const libraryClearBtn    = document.getElementById('library-clear-btn');
-    const libraryImagePath   = document.getElementById('library-image-path');
-    const photoRequiredMsg   = document.getElementById('photo-required-msg');
+    // ── Photo picker (Add modal) ──────────────────────────────────
+    const photoRequiredMsg  = document.getElementById('photo-required-msg');
+    const generatedB64El    = document.getElementById('generated-image-b64');
+    const generatedMimeEl   = document.getElementById('generated-image-mime');
+    const generatePreviewWrap = document.getElementById('generate-preview-wrap');
+    const generatePreviewImg  = document.getElementById('generate-preview-img');
+    const generateError       = document.getElementById('generate-error');
+    const generateBtn         = document.getElementById('generate-btn');
+    const generateBtnLabel    = document.getElementById('generate-btn-label');
+    const generateClearBtn    = document.getElementById('generate-clear-btn');
 
     document.querySelectorAll('.photo-tab').forEach(tab => {
         tab.addEventListener('click', () => {
             document.querySelectorAll('.photo-tab').forEach(t => t.classList.remove('active'));
-            document.querySelectorAll('.photo-picker-panel').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('#addProductModal .photo-picker-panel').forEach(p => p.classList.remove('active'));
             tab.classList.add('active');
             document.getElementById(tab.dataset.panel)?.classList.add('active');
-            if (tab.dataset.panel === 'library-panel' && !libraryResults.children.length) {
-                loadLibraryImages();
-            }
         });
     });
 
-    async function loadLibraryImages() {
-        libraryResults.innerHTML = '<div class="stock-searching">Loading…</div>';
-        try {
-            const res  = await fetch('/api/producer/library-images');
-            const data = await res.json();
-            libraryResults.innerHTML = '';
-            if (!data.images?.length) {
-                libraryResults.innerHTML = '<p class="stock-no-results">No library images available.</p>';
-                return;
-            }
-            data.images.forEach(image => {
-                const img     = document.createElement('img');
-                img.src       = image.url;
-                img.alt       = image.name;
-                img.className = 'stock-thumb';
-                img.title     = image.name;
-                img.addEventListener('click', () => selectLibraryImage(image));
-                libraryResults.appendChild(img);
-            });
-        } catch {
-            libraryResults.innerHTML = '<p class="stock-no-results">Failed to load images.</p>';
-        }
-    }
-
-    function selectLibraryImage(image) {
-        libraryImagePath.value      = image.path;
-        libraryPreviewImg.src       = image.url;
-        libraryPreviewImg.alt       = image.name;
-        libraryPreviewName.textContent = image.name;
-        libraryResults.style.display = 'none';
-        libraryPreview.style.display = 'flex';
-        if (photoRequiredMsg) photoRequiredMsg.style.display = 'none';
-        document.querySelectorAll('.stock-thumb').forEach(t => t.classList.remove('selected'));
-    }
-
-    function clearLibraryImage() {
-        libraryImagePath.value       = '';
-        libraryPreview.style.display = 'none';
-        libraryResults.style.display = '';
-        document.querySelectorAll('.stock-thumb').forEach(t => t.classList.remove('selected'));
+    function clearGeneratedImage() {
+        if (generatedB64El)  generatedB64El.value  = '';
+        if (generatedMimeEl) generatedMimeEl.value = '';
+        if (generatePreviewWrap) generatePreviewWrap.style.display = 'none';
+        if (generatePreviewImg)  generatePreviewImg.src = '';
+        if (generateError)       generateError.style.display = 'none';
+        if (generateBtnLabel)    generateBtnLabel.textContent = 'Generate Image';
+        if (generateBtn)         generateBtn.disabled = false;
     }
 
     function resetPhotoPicker() {
-        clearLibraryImage();
-        libraryResults.innerHTML = '';
+        clearGeneratedImage();
         document.querySelectorAll('.photo-tab').forEach((t, i) => t.classList.toggle('active', i === 0));
-        document.querySelectorAll('.photo-picker-panel').forEach((p, i) => p.classList.toggle('active', i === 0));
+        document.querySelectorAll('#addProductModal .photo-picker-panel').forEach((p, i) => p.classList.toggle('active', i === 0));
+        const fileInput = document.getElementById('product-image');
+        if (fileInput) fileInput.value = '';
     }
 
-    if (libraryClearBtn) libraryClearBtn.addEventListener('click', clearLibraryImage);
+    if (generateClearBtn) generateClearBtn.addEventListener('click', clearGeneratedImage);
+
+    if (generateBtn) {
+        generateBtn.addEventListener('click', async () => {
+            const nameVal = (document.getElementById('product-name')?.value || '').trim();
+            if (!nameVal) {
+                if (generateError) { generateError.textContent = 'Enter a product name first.'; generateError.style.display = 'block'; }
+                return;
+            }
+            if (generateError) generateError.style.display = 'none';
+            generateBtn.disabled = true;
+            generateBtnLabel.textContent = 'Generating…';
+            clearGeneratedImage();
+            generateBtn.disabled = true;
+            generateBtnLabel.textContent = 'Generating…';
+            const submitBtn = form?.querySelector('.submit-btn');
+            if (submitBtn) submitBtn.disabled = true;
+            try {
+                const res  = await fetch('/api/products/generate-image', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ product_name: nameVal }),
+                });
+                const data = await res.json();
+                if (res.ok && data.status === 'success') {
+                    generatedB64El.value  = data.image_b64;
+                    generatedMimeEl.value = data.mime_type;
+                    generatePreviewImg.src = `data:${data.mime_type};base64,${data.image_b64}`;
+                    generatePreviewWrap.style.display = 'block';
+                    generateBtnLabel.textContent = 'Regenerate';
+                } else {
+                    generateError.textContent = data.message || 'Generation failed.';
+                    generateError.style.display = 'block';
+                    generateBtnLabel.textContent = 'Generate Image';
+                }
+            } catch {
+                generateError.textContent = 'Network error — please try again.';
+                generateError.style.display = 'block';
+                generateBtnLabel.textContent = 'Generate Image';
+            } finally {
+                generateBtn.disabled = false;
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+    }
 
     if (form) {
         form.onsubmit = async (e) => {
             e.preventDefault();
             const formData = new FormData(form);
-            const imageFile = formData.get('image');
+            const imageFile  = formData.get('image');
             const hasUpload  = imageFile && imageFile.size > 0;
-            const hasLibrary = !!libraryImagePath.value;
+            const hasGenerated = !!(generatedB64El?.value);
 
             if (imageFile && imageFile.size > 5 * 1024 * 1024) {
                 alert("Error: File is too large. Maximum size is 5MB.");
                 return;
             }
 
-            if (!hasUpload && !hasLibrary) {
+            if (!hasUpload && !hasGenerated) {
                 if (photoRequiredMsg) photoRequiredMsg.style.display = 'flex';
                 return;
             }
@@ -400,60 +412,80 @@ export function initProducerDashboard(productsUrl, ordersUrl, transactionsUrl, u
             document.querySelectorAll('#editProductModal .photo-picker-panel').forEach(p => p.classList.remove('active'));
             tab.classList.add('active');
             document.getElementById(tab.dataset.panel)?.classList.add('active');
-            if (tab.dataset.panel === 'edit-library-panel') {
-                const res = document.getElementById('edit-library-results');
-                if (!res.children.length) loadEditLibraryImages();
-            }
         });
     });
 
-    async function loadEditLibraryImages() {
-        const res = document.getElementById('edit-library-results');
-        res.innerHTML = '<div class="stock-searching">Loading…</div>';
-        try {
-            const r    = await fetch('/api/producer/library-images');
-            const data = await r.json();
-            res.innerHTML = '';
-            if (!data.images?.length) { res.innerHTML = '<p class="stock-no-results">No library images.</p>'; return; }
-            data.images.forEach(image => {
-                const img     = document.createElement('img');
-                img.src       = image.url;
-                img.alt       = image.name;
-                img.className = 'stock-thumb';
-                img.title     = image.name;
-                img.addEventListener('click', () => selectEditLibraryImage(image));
-                res.appendChild(img);
-            });
-        } catch {
-            document.getElementById('edit-library-results').innerHTML = '<p class="stock-no-results">Failed to load.</p>';
-        }
-    }
-
-    function selectEditLibraryImage(image) {
-        document.getElementById('edit-library-image-path').value       = image.path;
-        document.getElementById('edit-library-preview-img').src        = image.url;
-        document.getElementById('edit-library-preview-img').alt        = image.name;
-        document.getElementById('edit-library-preview-name').textContent = image.name;
-        document.getElementById('edit-library-results').style.display  = 'none';
-        document.getElementById('edit-library-selected-preview').style.display = 'flex';
-    }
-
-    function clearEditLibraryImage() {
-        document.getElementById('edit-library-image-path').value = '';
-        document.getElementById('edit-library-selected-preview').style.display = 'none';
-        document.getElementById('edit-library-results').style.display = '';
+    function clearEditGeneratedImage() {
+        const b64El  = document.getElementById('edit-generated-image-b64');
+        const mimeEl = document.getElementById('edit-generated-image-mime');
+        const wrap   = document.getElementById('edit-generate-preview-wrap');
+        const img    = document.getElementById('edit-generate-preview-img');
+        const errEl  = document.getElementById('edit-generate-error');
+        const label  = document.getElementById('edit-generate-btn-label');
+        if (b64El)  b64El.value  = '';
+        if (mimeEl) mimeEl.value = '';
+        if (wrap)   wrap.style.display  = 'none';
+        if (img)    img.src = '';
+        if (errEl)  errEl.style.display = 'none';
+        if (label)  label.textContent   = 'Generate Image';
     }
 
     function resetEditPhotoPicker() {
-        clearEditLibraryImage();
-        document.getElementById('edit-library-results').innerHTML = '';
+        clearEditGeneratedImage();
         document.querySelectorAll('.edit-photo-tab').forEach((t, i) => t.classList.toggle('active', i === 0));
         document.querySelectorAll('#editProductModal .photo-picker-panel').forEach((p, i) => p.classList.toggle('active', i === 0));
         const fileInput = document.getElementById('edit-product-image');
         if (fileInput) fileInput.value = '';
     }
 
-    document.getElementById('edit-library-clear-btn')?.addEventListener('click', clearEditLibraryImage);
+    document.getElementById('edit-generate-clear-btn')?.addEventListener('click', clearEditGeneratedImage);
+
+    const editGenerateBtn = document.getElementById('edit-generate-btn');
+    if (editGenerateBtn) {
+        editGenerateBtn.addEventListener('click', async () => {
+            const nameVal = (document.getElementById('edit-product-name')?.value || '').trim();
+            const errEl   = document.getElementById('edit-generate-error');
+            const label   = document.getElementById('edit-generate-btn-label');
+            const wrap    = document.getElementById('edit-generate-preview-wrap');
+            const img     = document.getElementById('edit-generate-preview-img');
+            const b64El   = document.getElementById('edit-generated-image-b64');
+            const mimeEl  = document.getElementById('edit-generated-image-mime');
+
+            if (!nameVal) {
+                if (errEl) { errEl.textContent = 'Enter a product name first.'; errEl.style.display = 'block'; }
+                return;
+            }
+            if (errEl) errEl.style.display = 'none';
+            editGenerateBtn.disabled = true;
+            label.textContent = 'Generating…';
+            const submitBtn = document.getElementById('edit-submit-btn');
+            if (submitBtn) submitBtn.disabled = true;
+            try {
+                const res  = await fetch('/api/products/generate-image', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ product_name: nameVal }),
+                });
+                const data = await res.json();
+                if (res.ok && data.status === 'success') {
+                    b64El.value  = data.image_b64;
+                    mimeEl.value = data.mime_type;
+                    img.src = `data:${data.mime_type};base64,${data.image_b64}`;
+                    wrap.style.display = 'block';
+                    label.textContent = 'Regenerate';
+                } else {
+                    if (errEl) { errEl.textContent = data.message || 'Generation failed.'; errEl.style.display = 'block'; }
+                    label.textContent = 'Generate Image';
+                }
+            } catch {
+                if (errEl) { errEl.textContent = 'Network error — please try again.'; errEl.style.display = 'block'; }
+                label.textContent = 'Generate Image';
+            } finally {
+                editGenerateBtn.disabled = false;
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+    }
 
     if (editForm) {
         editForm.onsubmit = async (e) => {
