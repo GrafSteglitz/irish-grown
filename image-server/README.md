@@ -1,6 +1,6 @@
 # image-server
 
-Async, multi-threaded image server built with Axum + Tokio.
+Async, multi-threaded image server built with Axum + Tokio. Runs alongside the Irish Grown Flask app and is proxied through Nginx at `/images/*`.
 
 ## Features
 
@@ -145,6 +145,28 @@ GET /dirs/{dir}
 # List all directories
 GET /dirs
 ```
+
+## Production deployment
+
+A systemd service file is provided at `image-server/image-server.service`. Edit it to set `User`, `WorkingDirectory`, `ExecStart`, and `DATA_DIR` to match your server paths, then:
+
+```bash
+sudo cp image-server.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now image-server
+sudo systemctl status image-server
+```
+
+Nginx should proxy `/images/` to the image server so browsers can reach it via the public domain:
+
+```nginx
+location /images/ {
+    proxy_pass http://127.0.0.1:3001/images/;
+    proxy_set_header Host $host;
+}
+```
+
+Set `IMAGE_SERVER_URL=https://yourdomain.com` in the Flask `.env` so API responses return publicly reachable image URLs.
 
 ## Architecture
 
