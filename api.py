@@ -702,6 +702,35 @@ def checkout_submit():
                                 discount = min(float(coupon["discount_value"]), subtotal)
                             coupon_id = coupon["id"]
 
+                # Auto-apply: if no manual coupon matched, find best eligible auto-apply coupon
+                # from producers whose products are in the cart
+                if not coupon_id:
+                    product_ids = [item["product_id"] for item in cart if item.get("product_id")]
+                    if product_ids:
+                        cur.execute(
+                            """SELECT c.id, c.code, c.discount_type, c.discount_value
+                               FROM coupons c
+                               JOIN producers p ON p.id = c.producer_id
+                               JOIN products pr ON pr.producer_id = p.id
+                               WHERE pr.id = ANY(%s::UUID[])
+                                 AND c.active = TRUE
+                                 AND c.auto_apply = TRUE
+                                 AND (c.expires_at IS NULL OR c.expires_at > now())
+                                 AND (c.max_uses IS NULL OR c.uses_so_far < c.max_uses)
+                                 AND %s >= c.min_order
+                               ORDER BY c.discount_value DESC
+                               LIMIT 1""",
+                            (product_ids, subtotal)
+                        )
+                        auto_coupon = cur.fetchone()
+                        if auto_coupon:
+                            if auto_coupon["discount_type"] == "percent":
+                                discount = round(subtotal * float(auto_coupon["discount_value"]) / 100, 2)
+                            else:
+                                discount = min(float(auto_coupon["discount_value"]), subtotal)
+                            coupon_id = auto_coupon["id"]
+                            coupon_code = auto_coupon["code"]
+
                 total = round(max(0, subtotal + delivery_fee - discount), 2)
 
                 # Resolve customer_id (NULL for guest)
@@ -796,7 +825,8 @@ def get_coupons():
     coupons  = db_fetchall(
         """SELECT c.id::TEXT, c.code, c.discount_type AS type, c.discount_value AS amount,
                   c.min_order, c.max_uses, c.uses_so_far AS uses,
-                  c.expires_at::TEXT AS expiry, c.active, c.created_at::TEXT AS created
+                  c.expires_at::TEXT AS expiry, c.active, c.auto_apply,
+                  c.created_at::TEXT AS created
            FROM coupons c
            JOIN producers p ON p.id = c.producer_id
            WHERE p.username = %s
@@ -814,12 +844,13 @@ def create_coupon():
     if not data:
         return jsonify({"status": "error", "message": "No data received"}), 400
 
-    code      = data.get("code", "").strip().upper()
-    dtype     = data.get("type", "percent")
-    amount    = float(data.get("amount", 0))
-    min_order = float(data.get("min_order", 0))
-    max_uses  = int(data.get("max_uses", 0)) or None
-    expires   = data.get("expiry", "").strip() or None
+    code       = data.get("code", "").strip().upper()
+    dtype      = data.get("type", "percent")
+    amount     = float(data.get("amount", 0))
+    min_order  = float(data.get("min_order", 0))
+    max_uses   = int(data.get("max_uses", 0)) or None
+    expires    = data.get("expiry", "").strip() or None
+    auto_apply = bool(data.get("auto_apply", False))
 
     if not code or not re.match(r"^[A-Z0-9_-]{3,20}$", code):
         return jsonify({"status": "error", "message": "Code must be 3–20 alphanumeric characters (hyphens/underscores allowed)"})
@@ -838,10 +869,10 @@ def create_coupon():
         return jsonify({"status": "error", "message": "Coupon code already exists"})
 
     db_execute(
-        """INSERT INTO coupons (producer_id, code, discount_type, discount_value, min_order, max_uses, expires_at)
-           SELECT p.id, %s, %s, %s, %s, %s, %s::TIMESTAMPTZ
+        """INSERT INTO coupons (producer_id, code, discount_type, discount_value, min_order, max_uses, expires_at, auto_apply)
+           SELECT p.id, %s, %s, %s, %s, %s, %s::TIMESTAMPTZ, %s
            FROM producers p WHERE p.username = %s""",
-        (code, dtype, amount, min_order, max_uses, expires, username)
+        (code, dtype, amount, min_order, max_uses, expires, auto_apply, username)
     )
     return jsonify({"status": "success"})
 

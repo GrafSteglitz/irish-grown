@@ -202,6 +202,7 @@ CREATE TABLE IF NOT EXISTS coupons (
     uses_so_far    INTEGER     NOT NULL DEFAULT 0,
     expires_at     TIMESTAMPTZ,
     active         BOOLEAN     NOT NULL DEFAULT TRUE,
+    auto_apply     BOOLEAN     NOT NULL DEFAULT FALSE,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT coupons_code_producer_unique UNIQUE (producer_id, code),
