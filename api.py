@@ -35,6 +35,7 @@ Products
   GET   /api/search
   GET   /api/products
   GET   /api/unsplash/search
+  POST  /api/products/generate-image
 
 Markets / Producers (public)
   GET   /api/markets
@@ -63,6 +64,7 @@ Admin
   GET   /api/admin/analytics
 """
 
+import base64
 import io
 import os
 import re
@@ -95,6 +97,7 @@ PRODUCTS_IMG_FOLDER = os.path.join("static", "img", "products")
 UNSPLASH_ACCESS_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "")
 PDF_UPLOAD_FOLDER  = os.path.join("static", "producer_docs")
 IMAGE_SERVER_URL    = os.getenv("IMAGE_SERVER_URL", "http://localhost:3001")
+GOOGLE_API_KEY      = os.getenv("GOOGLE_API_KEY", "")
 
 # EU 14 mandatory declarable allergens
 _VALID_ALLERGENS = {
@@ -993,13 +996,69 @@ def _download_unsplash_photo(download_location: str, photo_id: str) -> str | Non
     )
 
 
+@api.route("/products/generate-image", methods=["POST"])
+@_require_login
+@limiter.limit("10 per minute")
+def generate_product_image():
+    if not GOOGLE_API_KEY:
+        return jsonify({"status": "error", "message": "AI image generation is not configured"}), 503
+
+    data = request.get_json(silent=True) or {}
+    product_name = (data.get("product_name") or "").strip()[:200]
+    if not product_name:
+        return jsonify({"status": "error", "message": "Product name is required"}), 400
+
+    try:
+        from google import genai
+        from google.genai import types as genai_types
+        client = genai.Client(api_key=GOOGLE_API_KEY)
+
+        # Stage 1: expand product name into a detailed image prompt
+        expansion = client.models.generate_content(
+            model="gemini-2.0-flash",
+            contents=(
+                f"You are a food photography art director. Given the Irish food product name "
+                f'"{product_name}", write a single detailed image generation prompt (under 120 words) '
+                f"describing a beautiful, appetising product photo. Focus on natural lighting, "
+                f"rustic Irish setting, fresh ingredients, and professional composition. "
+                f"Return only the prompt text, nothing else."
+            ),
+        )
+        image_prompt = expansion.text.strip()
+
+        # Stage 2: generate the image
+        img_response = client.models.generate_content(
+            model="gemini-2.0-flash-preview-image-generation",
+            contents=image_prompt,
+            config=genai_types.GenerateContentConfig(
+                response_modalities=["IMAGE", "TEXT"],
+            ),
+        )
+
+        for part in img_response.candidates[0].content.parts:
+            if part.inline_data:
+                encoded = base64.b64encode(part.inline_data.data).decode("utf-8")
+                return jsonify({
+                    "status":    "success",
+                    "image_b64": encoded,
+                    "mime_type": part.inline_data.mime_type,
+                    "prompt":    image_prompt,
+                }), 200
+
+        return jsonify({"status": "error", "message": "No image was returned by the model"}), 502
+
+    except Exception as exc:
+        return jsonify({"status": "error", "message": f"Image generation failed: {exc}"}), 502
+
+
 @api.route("/products/add", methods=["POST"])
 @_require_login
 def add_product():
     file       = request.files.get("image")
     image_path = None
 
-    library_img = request.form.get("library_image_path", "").strip()
+    generated_b64  = request.form.get("generated_image_b64",  "").strip()
+    generated_mime = request.form.get("generated_image_mime", "image/png").strip()
 
     if file and file.filename:
         if not _allowed_image(file.filename, file.content_type or ""):
@@ -1016,16 +1075,23 @@ def add_product():
         )
         if not image_path:
             return jsonify({"status": "error", "message": "Image upload failed. Please try again."}), 502
-    elif library_img:
-        # Accept either a bare UUID (new image-server images) or a legacy static path
-        if "/" not in library_img:
-            if not re.match(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', library_img):
-                return jsonify({"status": "error", "message": "Invalid library image"}), 400
-            image_path = library_img
-        else:
-            if not library_img.startswith("img/products/") or ".." in library_img:
-                return jsonify({"status": "error", "message": "Invalid library image"}), 400
-            image_path = library_img
+    elif generated_b64:
+        try:
+            img_bytes = base64.b64decode(generated_b64)
+        except Exception:
+            return jsonify({"status": "error", "message": "Invalid generated image data"}), 400
+        if len(img_bytes) > MAX_UPLOAD_BYTES:
+            return jsonify({"status": "error", "message": "Generated image is too large"}), 413
+        ext = generated_mime.split("/")[-1].split(";")[0].strip() or "png"
+        image_path = _upload_to_image_server(
+            img_bytes,
+            f"generated_{uuid.uuid4().hex[:8]}.{ext}",
+            generated_mime,
+            tags=["products", "ai-generated"],
+            directory="products",
+        )
+        if not image_path:
+            return jsonify({"status": "error", "message": "Image upload failed. Please try again."}), 502
 
     name        = request.form.get("name",        "")[:200]
     description = request.form.get("description", "")[:1000]
@@ -1062,7 +1128,8 @@ def edit_product():
     file      = request.files.get("image")
     new_image = None
 
-    library_img = request.form.get("library_image_path", "").strip()
+    generated_b64  = request.form.get("generated_image_b64",  "").strip()
+    generated_mime = request.form.get("generated_image_mime", "image/png").strip()
 
     if file and file.filename:
         if not _allowed_image(file.filename, file.content_type or ""):
@@ -1079,15 +1146,23 @@ def edit_product():
         )
         if not new_image:
             return jsonify({"status": "error", "message": "Image upload failed."}), 502
-    elif library_img:
-        if "/" not in library_img:
-            if not re.match(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', library_img):
-                return jsonify({"status": "error", "message": "Invalid library image"}), 400
-            new_image = library_img
-        else:
-            if not library_img.startswith("img/products/") or ".." in library_img:
-                return jsonify({"status": "error", "message": "Invalid library image"}), 400
-            new_image = library_img
+    elif generated_b64:
+        try:
+            img_bytes = base64.b64decode(generated_b64)
+        except Exception:
+            return jsonify({"status": "error", "message": "Invalid generated image data"}), 400
+        if len(img_bytes) > MAX_UPLOAD_BYTES:
+            return jsonify({"status": "error", "message": "Generated image is too large"}), 413
+        ext = generated_mime.split("/")[-1].split(";")[0].strip() or "png"
+        new_image = _upload_to_image_server(
+            img_bytes,
+            f"generated_{uuid.uuid4().hex[:8]}.{ext}",
+            generated_mime,
+            tags=["products", "ai-generated"],
+            directory="products",
+        )
+        if not new_image:
+            return jsonify({"status": "error", "message": "Image upload failed."}), 502
 
     product_id  = request.form.get("product_id", "").strip()
     name        = request.form.get("name", "")[:200]

@@ -697,8 +697,8 @@ Irish Grown – Producer Portal
             <button type="button" class="photo-tab active" data-panel="upload-panel">
               <i data-lucide="upload"></i> Upload
             </button>
-            <button type="button" class="photo-tab" data-panel="library-panel">
-              <i data-lucide="images"></i> Library
+            <button type="button" class="photo-tab" data-panel="generate-panel">
+              <i data-lucide="sparkles"></i> Generate
             </button>
           </div>
 
@@ -706,18 +706,20 @@ Irish Grown – Producer Portal
             <input type="file" id="product-image" name="image" accept="image/*">
           </div>
 
-          <div class="photo-picker-panel" id="library-panel">
-            <div id="library-results" class="stock-results library-results"></div>
-            <div id="library-selected-preview" class="stock-selected-preview" style="display:none">
-              <img id="library-preview-img" src="" alt="">
-              <div class="stock-preview-meta">
-                <span id="library-preview-name"></span>
-                <button type="button" id="library-clear-btn"><i data-lucide="x"></i> Clear</button>
-              </div>
+          <div class="photo-picker-panel" id="generate-panel">
+            <p class="generate-hint">Enter a product name above, then click Generate to create an AI image.</p>
+            <div id="generate-preview-wrap" style="display:none">
+              <img id="generate-preview-img" src="" alt="Generated image" class="generate-preview-img">
+              <button type="button" id="generate-clear-btn" class="generate-clear-btn"><i data-lucide="x"></i> Remove</button>
             </div>
+            <div id="generate-error" class="generate-error" style="display:none"></div>
+            <button type="button" id="generate-btn" class="generate-btn">
+              <i data-lucide="sparkles"></i> <span id="generate-btn-label">Generate Image</span>
+            </button>
           </div>
 
-          <input type="hidden" name="library_image_path" id="library-image-path">
+          <input type="hidden" name="generated_image_b64"  id="generated-image-b64">
+          <input type="hidden" name="generated_image_mime" id="generated-image-mime">
           <p class="photo-required-msg" id="photo-required-msg" style="display:none">
             <i data-lucide="alert-circle"></i> A photo is required.
           </p>
@@ -802,24 +804,26 @@ Irish Grown – Producer Portal
             <button type="button" class="edit-photo-tab active" data-panel="edit-upload-panel">
               <i data-lucide="upload"></i> Upload
             </button>
-            <button type="button" class="edit-photo-tab" data-panel="edit-library-panel">
-              <i data-lucide="images"></i> Library
+            <button type="button" class="edit-photo-tab" data-panel="edit-generate-panel">
+              <i data-lucide="sparkles"></i> Generate
             </button>
           </div>
           <div class="photo-picker-panel active" id="edit-upload-panel">
             <input type="file" id="edit-product-image" name="image" accept="image/*">
           </div>
-          <div class="photo-picker-panel" id="edit-library-panel">
-            <div id="edit-library-results" class="stock-results library-results"></div>
-            <div id="edit-library-selected-preview" class="stock-selected-preview" style="display:none">
-              <img id="edit-library-preview-img" src="" alt="">
-              <div class="stock-preview-meta">
-                <span id="edit-library-preview-name"></span>
-                <button type="button" id="edit-library-clear-btn"><i data-lucide="x"></i> Clear</button>
-              </div>
+          <div class="photo-picker-panel" id="edit-generate-panel">
+            <p class="generate-hint">Enter a product name above, then click Generate to create an AI image.</p>
+            <div id="edit-generate-preview-wrap" style="display:none">
+              <img id="edit-generate-preview-img" src="" alt="Generated image" class="generate-preview-img">
+              <button type="button" id="edit-generate-clear-btn" class="generate-clear-btn"><i data-lucide="x"></i> Remove</button>
             </div>
+            <div id="edit-generate-error" class="generate-error" style="display:none"></div>
+            <button type="button" id="edit-generate-btn" class="generate-btn">
+              <i data-lucide="sparkles"></i> <span id="edit-generate-btn-label">Generate Image</span>
+            </button>
           </div>
-          <input type="hidden" name="library_image_path" id="edit-library-image-path">
+          <input type="hidden" name="generated_image_b64"  id="edit-generated-image-b64">
+          <input type="hidden" name="generated_image_mime" id="edit-generated-image-mime">
         </div>
       </div>
       <div class="form-group">
