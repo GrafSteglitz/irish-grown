@@ -44,7 +44,7 @@
 .cat-chip {
   padding:5px 14px; background:rgba(255,255,255,0.08);
   border:1px solid rgba(255,255,255,0.16); border-radius:20px;
-  font-size:0.8rem; color:rgba(255,255,255,0.65); cursor:pointer;
+  font-size:0.8rem; color:rgba(255,255,255,0.95); cursor:pointer;
   transition:background 0.15s,color 0.15s,border-color 0.15s;
 }
 .cat-chip.active { background:#1bc467; border-color:#1bc467; color:#020f05; font-weight:700; }
